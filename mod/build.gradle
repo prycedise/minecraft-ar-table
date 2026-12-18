@@ -37,7 +37,7 @@ dependencies {
 
 	testclientImplementation "org.java-websocket:Java-WebSocket:${project.java_websocket_version}"
 	testclientImplementation "com.google.code.gson:gson:2.14.0"
-	testclientRuntimeOnly "org.slf4j:slf4j-nop:2.0.17"
+	testclientRuntimeOnly "org.slf4j:slf4j-simple:2.0.17"
 
 	testImplementation platform("org.junit:junit-bom:5.13.4")
 	testImplementation "org.junit.jupiter:junit-jupiter"
@@ -73,5 +73,13 @@ tasks.register('testClient', JavaExec) {
 	description = 'Connects to the mod\'s viewer server and prints what it receives. Args: [ws://host:port] [--once]'
 	classpath = sourceSets.testclient.runtimeClasspath
 	mainClass = 'com.mcartable.testclient.TestClient'
+	standardInput = System.in
+}
+
+tasks.register('fakeServer', JavaExec) {
+	group = 'application'
+	description = 'Runs the viewer server with a made-up world, no Minecraft needed. Args: [port]'
+	classpath = sourceSets.testclient.runtimeClasspath
+	mainClass = 'com.mcartable.testclient.FakeServer'
 	standardInput = System.in
 }

@@ -7,6 +7,8 @@ Unity 6000.7.1f1 (Unity 6 LTS), built-in render pipeline, classic input.
 2. Open this folder in Unity Hub (**Add > Add project from disk**), open `Assets/Scenes/DesktopViewer.unity`, press **Play**.
 3. The viewer connects to `ws://localhost:8765` (change it on the **AR Table** object, `RegionViewer` component).
 
+No Minecraft handy? `cd mod; .\gradlew.bat fakeServer` serves a small made-up world on the same address.
+
 Controls: right-drag orbits, middle-drag pans, scroll zooms, **F** reframes. A status box in the
 top-left shows the connection, region, sections and triangle count. The viewer reconnects by itself
 if Minecraft is restarted.

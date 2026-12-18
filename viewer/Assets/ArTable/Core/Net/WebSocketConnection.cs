@@ -28,6 +28,11 @@ namespace ArTable.Core.Net
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private readonly SemaphoreSlim _sendLock = new SemaphoreSlim(1, 1);
         private volatile ConnectionState _state = ConnectionState.Disconnected;
+        private Task _receiveTask = Task.CompletedTask;
+        private int _closed; // 0 or 1, set once by Close
+
+        /// <summary>How long <see cref="Dispose"/> blocks at most while the close handshake completes.</summary>
+        public static readonly TimeSpan DefaultCloseWait = TimeSpan.FromMilliseconds(500);
 
         public ConcurrentQueue<string> Incoming { get; } = new ConcurrentQueue<string>();
         public ConnectionState State => _state;
@@ -52,7 +57,7 @@ namespace ArTable.Core.Net
                 }
                 _state = ConnectionState.Open;
                 await SendAsync(firstMessage).ConfigureAwait(false);
-                _ = Task.Run(ReceiveLoop);
+                _receiveTask = Task.Run(ReceiveLoop);
             }
             catch (Exception e)
             {
@@ -86,14 +91,33 @@ namespace ArTable.Core.Net
             var message = new MemoryStream();
             try
             {
-                while (!_cts.IsCancellationRequested && _socket.State == WebSocketState.Open)
+                // keep reading after we sent our close (CloseSent) so the server's close reply is consumed
+                while (!_cts.IsCancellationRequested &&
+                       (_socket.State == WebSocketState.Open || _socket.State == WebSocketState.CloseSent))
                 {
                     WebSocketReceiveResult result =
                         await _socket.ReceiveAsync(new ArraySegment<byte>(buffer), _cts.Token).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
-                        Error = $"server closed the connection ({(int?)result.CloseStatus} {result.CloseStatusDescription})";
-                        _state = ConnectionState.Closed;
+                        if (_state == ConnectionState.Open)
+                        {
+                            Error = $"server closed the connection ({(int?)result.CloseStatus} {result.CloseStatusDescription})";
+                            _state = ConnectionState.Closed;
+                        }
+                        if (_socket.State == WebSocketState.CloseReceived)
+                        {
+                            // server started the close: answer it so the handshake completes
+                            try
+                            {
+                                using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1)))
+                                    await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token)
+                                        .ConfigureAwait(false);
+                            }
+                            catch (Exception)
+                            {
+                                // best effort
+                            }
+                        }
                         return;
                     }
                     message.Write(buffer, 0, result.Count);
@@ -118,35 +142,59 @@ namespace ArTable.Core.Net
             _state = ConnectionState.Failed;
         }
 
-        /// <summary>Closes the connection. Returns at once; the close handshake finishes in the background (1 s at most).</summary>
-        public void Dispose()
+        /// <summary>Closes the connection, blocking at most <see cref="DefaultCloseWait"/>.</summary>
+        public void Dispose() => Close(DefaultCloseWait);
+
+        /// <summary>
+        /// Sends a close frame, waits for the server's reply, then releases the socket. Blocks the caller
+        /// for at most <paramref name="maxWait"/> (about a millisecond on a local network).
+        /// <para>
+        /// It must not return before the close frame is out: Unity can reload scripts or end Play mode
+        /// right after OnDisable, and a close still pending in the background is lost (the server then
+        /// sees an abnormal 1006 disconnect). If the wait runs out, cleanup still finishes in the background.
+        /// </para>
+        /// </summary>
+        public void Close(TimeSpan maxWait)
         {
+            if (Interlocked.Exchange(ref _closed, 1) == 1) return;
             bool wasOpen = _state == ConnectionState.Open && _socket.State == WebSocketState.Open;
             _state = ConnectionState.Closed;
-            Task.Run(async () =>
+            Task closing = CloseAndReleaseAsync(wasOpen);
+            try
             {
-                try
+                closing.Wait(maxWait);
+            }
+            catch (Exception)
+            {
+                // CloseAndReleaseAsync handles its own errors
+            }
+        }
+
+        private async Task CloseAndReleaseAsync(bool wasOpen)
+        {
+            try
+            {
+                // Close before cancelling: cancelling a pending ReceiveAsync aborts the socket,
+                // after which no close frame can be sent.
+                if (wasOpen)
                 {
-                    // Close before cancelling: cancelling a pending ReceiveAsync aborts the socket,
-                    // after which no close frame can be sent.
-                    if (wasOpen)
-                    {
-                        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1)))
-                            await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "viewer closed", timeout.Token)
-                                .ConfigureAwait(false);
-                    }
+                    using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1)))
+                        await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "viewer closed", timeout.Token)
+                            .ConfigureAwait(false);
+                    // let the receive loop read the server's close reply, completing the handshake
+                    await Task.WhenAny(_receiveTask, Task.Delay(500)).ConfigureAwait(false);
                 }
-                catch (Exception)
-                {
-                    // best effort
-                }
-                finally
-                {
-                    _cts.Cancel();
-                    _socket.Dispose();
-                    _cts.Dispose();
-                }
-            });
+            }
+            catch (Exception)
+            {
+                // best effort
+            }
+            finally
+            {
+                _cts.Cancel();
+                _socket.Dispose();
+                _cts.Dispose();
+            }
         }
     }
 }

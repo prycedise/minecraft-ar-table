@@ -20,6 +20,13 @@ Test it with the command-line client while a world is open:
 .\gradlew.bat testClient --args="ws://192.168.1.20:8765 --once"   # other PC, exit after snapshot
 ```
 
+To work on the viewer without starting Minecraft, run the same server with a made-up world
+(grass, a pool, a tree, and a block that toggles every second):
+```
+.\gradlew.bat fakeServer                   # ws://localhost:8765
+.\gradlew.bat fakeServer --args="8799"     # another port, e.g. while Minecraft uses 8765
+```
+
 ## Config
 `config/artable.json` (created on first launch, new options added automatically):
 `dimension`, `originX/Y/Z` (minimum corner), `sizeX/Y/Z` (default 32), `scanOnStart`,

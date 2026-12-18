@@ -44,6 +44,7 @@ namespace ArTable.Viewer
         private readonly Dictionary<SectionPos, int> _sectionTriangles = new Dictionary<SectionPos, int>();
         private readonly Stopwatch _stopwatch = new Stopwatch();
 
+        [NonSerialized] private bool _initialized;
         private IPlatformLayer _platform;
         private Transform _content;
         private WebSocketConnection _connection;
@@ -69,8 +70,32 @@ namespace ArTable.Viewer
             }
         }
 
-        private void Awake()
+        private void OnEnable()
         {
+            EnsureInitialized();
+        }
+
+        /// <summary>
+        /// Unity calls OnDisable when Play mode stops, when the object is disabled, and before scripts
+        /// are reloaded during Play mode (which skips OnDestroy). Closing here sends the server a proper
+        /// close in all three cases. Update reconnects if the component is enabled again.
+        /// </summary>
+        private void OnDisable()
+        {
+            _connection?.Dispose();
+            _connection = null;
+            _nextConnectTime = 0f;
+        }
+
+        /// <summary>
+        /// One-time setup. Runs from OnEnable rather than Awake so it also runs after a script reload
+        /// during Play mode, which recreates non-serialized fields but does not call Awake again.
+        /// </summary>
+        private void EnsureInitialized()
+        {
+            if (_initialized) return;
+            _initialized = true;
+
             // Keep receiving and rebuilding while another window (usually Minecraft) has focus.
             // Without this the editor and desktop builds pause until the viewer window is focused again.
             Application.runInBackground = true;
@@ -86,8 +111,18 @@ namespace ArTable.Viewer
                 Shader shader = Shader.Find("ArTable/VertexColor");
                 blockMaterial = new Material(shader) { name = "Blocks (runtime)" };
             }
-            _content = new GameObject("Content").transform;
-            _content.SetParent(transform, false);
+            _content = transform.Find("Content");
+            if (_content == null)
+            {
+                _content = new GameObject("Content").transform;
+                _content.SetParent(transform, false);
+            }
+            else
+            {
+                // left over from before a script reload; the region will be streamed again
+                foreach (Transform child in _content)
+                    Destroy(child.gameObject);
+            }
             _session.Log += message => Debug.Log("[AR Table] " + message);
             _session.RegionReset += OnRegionReset;
         }
@@ -220,8 +255,7 @@ namespace ArTable.Viewer
 
         private void OnDestroy()
         {
-            _connection?.Dispose();
-            _connection = null;
+            // the connection was already closed in OnDisable, which Unity calls first
             foreach (var mf in _sectionObjects.Values)
                 if (mf != null) Destroy(mf.sharedMesh);
         }
