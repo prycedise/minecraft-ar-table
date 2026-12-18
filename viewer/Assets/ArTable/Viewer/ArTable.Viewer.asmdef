@@ -1,0 +1,17 @@
+{
+    "name": "ArTable.Viewer",
+    "rootNamespace": "ArTable.Viewer",
+    "references": [
+        "ArTable.Core",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

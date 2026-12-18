@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles the Unity-independent viewer code (Assets/ArTable/Core) outside Unity, with the same
+    limits Unity 6 has: .NET Standard 2.1 API and C# 9. Run the tests with:
+      dotnet test viewer/DotNet/ArTable.Core.Tests.csproj
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>ArTable.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/ArTable/Core/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Same Newtonsoft version as Unity's com.unity.nuget.newtonsoft-json 3.2.2 -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+  </ItemGroup>
+</Project>

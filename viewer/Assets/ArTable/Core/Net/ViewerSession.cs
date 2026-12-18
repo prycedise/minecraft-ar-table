@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+using ArTable.Core.Protocol;
+using ArTable.Core.World;
+
+namespace ArTable.Core.Net
+{
+    /// <summary>
+    /// Applies server messages to a <see cref="WorldStore"/>. Transport-agnostic: feed it text frames
+    /// with <see cref="Handle"/> on the thread that owns the world (Unity's main thread).
+    /// </summary>
+    public sealed class ViewerSession
+    {
+        public WorldStore World { get; } = new WorldStore();
+        public ServerHello Server { get; private set; }
+        public RegionInfo RegionInfo { get; private set; }
+        public int SectionsReceived { get; private set; }
+        public bool SnapshotComplete => RegionInfo != null && SectionsReceived >= RegionInfo.SectionCount;
+        public string LastError { get; private set; }
+
+        /// <summary>Raised when a new region starts; carries the sections that no longer exist.</summary>
+        public event Action<RegionInfo, List<SectionPos>> RegionReset;
+        public event Action<string> Log;
+
+        public static string HelloMessage(string clientName) => ProtocolCodec.ClientHello(clientName);
+
+        /// <summary>Handles one text frame. Returns false if the message was rejected.</summary>
+        public bool Handle(string text)
+        {
+            try
+            {
+                var msg = ProtocolCodec.Parse(text);
+                switch (ProtocolCodec.Type(msg))
+                {
+                    case ProtocolCodec.Hello:
+                        Server = ProtocolCodec.ParseServerHello(msg);
+                        if (Server.Protocol != ProtocolCodec.Version)
+                            Report($"server speaks protocol {Server.Protocol}, viewer speaks {ProtocolCodec.Version}");
+                        Log?.Invoke($"Connected to {Server.Server} (Minecraft {Server.Minecraft})");
+                        break;
+                    case ProtocolCodec.RegionInfoType:
+                        RegionInfo = ProtocolCodec.ParseRegionInfo(msg);
+                        SectionsReceived = 0;
+                        var removed = World.Reset(RegionInfo.Region);
+                        RegionReset?.Invoke(RegionInfo, removed);
+                        Log?.Invoke($"Region {RegionInfo.Region} in {RegionInfo.Dimension}, {RegionInfo.SectionCount} sections");
+                        break;
+                    case ProtocolCodec.SectionSnapshotType:
+                        if (RegionInfo == null)
+                            throw new ProtocolException("section_snapshot before region_info");
+                        World.ApplySnapshot(ProtocolCodec.ParseSectionSnapshot(msg));
+                        SectionsReceived++;
+                        if (SectionsReceived == RegionInfo.SectionCount)
+                            Log?.Invoke($"Snapshot complete: {SectionsReceived} sections, {World.Registry.Count} block states");
+                        break;
+                    case ProtocolCodec.BlockUpdateType:
+                        foreach (var b in ProtocolCodec.ParseBlockUpdate(msg).Blocks)
+                            World.SetBlock(b.X, b.Y, b.Z, b.State);
+                        break;
+                    case ProtocolCodec.Error:
+                        Report("server error: " + ProtocolCodec.ParseError(msg));
+                        break;
+                    default:
+                        Log?.Invoke($"Ignoring unknown message type '{ProtocolCodec.Type(msg)}'");
+                        break;
+                }
+                return true;
+            }
+            catch (ProtocolException e)
+            {
+                Report("bad message from server: " + e.Message);
+                return false;
+            }
+        }
+
+        private void Report(string message)
+        {
+            LastError = message;
+            Log?.Invoke(message);
+        }
+    }
+}

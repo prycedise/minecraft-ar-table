@@ -17,6 +17,9 @@ viewer/*.csproj
 viewer/*.sln
 viewer/*.apk
 viewer/*.aab
+viewer/DotNet/bin/
+viewer/DotNet/obj/
+viewer/DotNet/TestResults/
 
 # Claude Code local settings
 .claude/settings.local.json
