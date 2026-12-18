@@ -71,6 +71,10 @@ namespace ArTable.Viewer
 
         private void Awake()
         {
+            // Keep receiving and rebuilding while another window (usually Minecraft) has focus.
+            // Without this the editor and desktop builds pause until the viewer window is focused again.
+            Application.runInBackground = true;
+
             _platform = platformLayer as IPlatformLayer ?? GetComponent<IPlatformLayer>();
             if (_platform == null)
             {
