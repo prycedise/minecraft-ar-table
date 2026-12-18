@@ -1,0 +1,22 @@
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+
+# Unity (viewer)
+viewer/[Ll]ibrary/
+viewer/[Tt]emp/
+viewer/[Oo]bj/
+viewer/[Bb]uild/
+viewer/[Bb]uilds/
+viewer/[Ll]ogs/
+viewer/[Uu]ser[Ss]ettings/
+viewer/*.csproj
+viewer/*.sln
+viewer/*.apk
+viewer/*.aab
+
+# Claude Code local settings
+.claude/settings.local.json

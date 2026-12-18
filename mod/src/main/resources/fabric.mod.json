@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "artable",
+	"version": "${version}",
+	"name": "Minecraft AR Table",
+	"description": "Streams a small region of the world to an AR viewer that shows it as a miniature on a table.",
+	"authors": [],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.mcartable.ArTableMod"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
