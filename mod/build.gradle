@@ -10,6 +10,14 @@ repositories {
 	mavenCentral()
 }
 
+sourceSets {
+	// Command-line stand-in for the viewer. Shares the protocol code from main.
+	testclient {
+		compileClasspath += sourceSets.main.output
+		runtimeClasspath += sourceSets.main.output
+	}
+}
+
 loom {
 	mods {
 		"artable" {
@@ -22,6 +30,14 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// WebSocket server for viewers, bundled inside the mod jar
+	implementation "org.java-websocket:Java-WebSocket:${project.java_websocket_version}"
+	include "org.java-websocket:Java-WebSocket:${project.java_websocket_version}"
+
+	testclientImplementation "org.java-websocket:Java-WebSocket:${project.java_websocket_version}"
+	testclientImplementation "com.google.code.gson:gson:2.14.0"
+	testclientRuntimeOnly "org.slf4j:slf4j-nop:2.0.17"
 
 	testImplementation platform("org.junit:junit-bom:5.13.4")
 	testImplementation "org.junit.jupiter:junit-jupiter"
@@ -50,4 +66,12 @@ java {
 
 test {
 	useJUnitPlatform()
+}
+
+tasks.register('testClient', JavaExec) {
+	group = 'application'
+	description = 'Connects to the mod\'s viewer server and prints what it receives. Args: [ws://host:port] [--once]'
+	classpath = sourceSets.testclient.runtimeClasspath
+	mainClass = 'com.mcartable.testclient.TestClient'
+	standardInput = System.in
 }

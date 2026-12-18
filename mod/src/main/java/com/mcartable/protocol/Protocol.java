@@ -1,0 +1,246 @@
+package com.mcartable.protocol;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.mcartable.region.Region;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Encoding and decoding of protocol v0 JSON text frames. See {@code docs/protocol.md}.
+ * Pure Java (Gson only) so the same code serves the mod, the test client and unit tests.
+ */
+public final class Protocol {
+	public static final int VERSION = 0;
+
+	public static final String HELLO = "hello";
+	public static final String REGION_INFO = "region_info";
+	public static final String SECTION_SNAPSHOT = "section_snapshot";
+	public static final String BLOCK_UPDATE = "block_update";
+	public static final String ERROR = "error";
+	public static final String POSE = "pose";
+	public static final String EDIT = "edit";
+
+	private static final Gson GSON = new Gson();
+
+	private Protocol() {}
+
+	public record ClientHello(int protocol, String client) {}
+
+	public record ServerHello(int protocol, String server, String minecraft) {}
+
+	public record RegionInfo(String dimension, Region region, String paletteVersion, int sectionCount) {}
+
+	public record BlockChange(int x, int y, int z, String state) {}
+
+	// ---- encoding ----
+
+	public static String clientHello(String client) {
+		JsonObject o = message(HELLO);
+		o.addProperty("protocol", VERSION);
+		o.addProperty("client", client);
+		return GSON.toJson(o);
+	}
+
+	public static String serverHello(String server, String minecraft) {
+		JsonObject o = message(HELLO);
+		o.addProperty("protocol", VERSION);
+		o.addProperty("server", server);
+		o.addProperty("minecraft", minecraft);
+		return GSON.toJson(o);
+	}
+
+	public static String regionInfo(RegionInfo info) {
+		Region r = info.region();
+		JsonObject o = message(REGION_INFO);
+		o.addProperty("dimension", info.dimension());
+		o.add("origin", vec(r.originX(), r.originY(), r.originZ()));
+		o.add("size", vec(r.sizeX(), r.sizeY(), r.sizeZ()));
+		o.addProperty("paletteVersion", info.paletteVersion());
+		o.addProperty("sectionCount", info.sectionCount());
+		return GSON.toJson(o);
+	}
+
+	public static String sectionSnapshot(SectionSnapshot s) {
+		JsonObject o = message(SECTION_SNAPSHOT);
+		o.add("section", vec(s.x(), s.y(), s.z()));
+		JsonArray palette = new JsonArray();
+		s.palette().forEach(palette::add);
+		o.add("palette", palette);
+		JsonArray indices = new JsonArray();
+		for (int v : s.runs()) {
+			indices.add(v);
+		}
+		o.add("indices", indices);
+		return GSON.toJson(o);
+	}
+
+	public static String blockUpdate(List<BlockChange> blocks) {
+		JsonObject o = message(BLOCK_UPDATE);
+		JsonArray arr = new JsonArray();
+		for (BlockChange b : blocks) {
+			JsonObject e = vec(b.x(), b.y(), b.z());
+			e.addProperty("state", b.state());
+			arr.add(e);
+		}
+		o.add("blocks", arr);
+		return GSON.toJson(o);
+	}
+
+	public static String error(String messageText) {
+		JsonObject o = message(ERROR);
+		o.addProperty("message", messageText);
+		return GSON.toJson(o);
+	}
+
+	// ---- decoding ----
+
+	/** Parses a text frame into a JSON object that has a string {@code type}. */
+	public static JsonObject parse(String text) throws ProtocolException {
+		JsonElement element;
+		try {
+			element = JsonParser.parseString(text);
+		} catch (JsonParseException e) {
+			throw new ProtocolException("not valid JSON", e);
+		}
+		if (!element.isJsonObject()) {
+			throw new ProtocolException("message must be a JSON object");
+		}
+		JsonObject o = element.getAsJsonObject();
+		type(o);
+		return o;
+	}
+
+	public static String type(JsonObject o) throws ProtocolException {
+		return string(o, "type");
+	}
+
+	public static ClientHello parseClientHello(JsonObject o) throws ProtocolException {
+		expectType(o, HELLO);
+		return new ClientHello(integer(o, "protocol"), o.has("client") ? string(o, "client") : "unknown");
+	}
+
+	public static ServerHello parseServerHello(JsonObject o) throws ProtocolException {
+		expectType(o, HELLO);
+		return new ServerHello(integer(o, "protocol"), string(o, "server"), string(o, "minecraft"));
+	}
+
+	public static RegionInfo parseRegionInfo(JsonObject o) throws ProtocolException {
+		expectType(o, REGION_INFO);
+		int[] origin = vec(o, "origin");
+		int[] size = vec(o, "size");
+		Region region;
+		try {
+			region = new Region(origin[0], origin[1], origin[2], size[0], size[1], size[2]);
+		} catch (IllegalArgumentException e) {
+			throw new ProtocolException(e.getMessage(), e);
+		}
+		return new RegionInfo(string(o, "dimension"), region, string(o, "paletteVersion"), integer(o, "sectionCount"));
+	}
+
+	public static SectionSnapshot parseSectionSnapshot(JsonObject o) throws ProtocolException {
+		expectType(o, SECTION_SNAPSHOT);
+		int[] section = vec(o, "section");
+		List<String> palette = new ArrayList<>();
+		for (JsonElement e : array(o, "palette")) {
+			palette.add(asString(e, "palette entry"));
+		}
+		JsonArray indices = array(o, "indices");
+		int[] runs = new int[indices.size()];
+		for (int i = 0; i < runs.length; i++) {
+			runs[i] = asInt(indices.get(i), "indices entry");
+		}
+		SectionSnapshot snapshot = new SectionSnapshot(section[0], section[1], section[2], List.copyOf(palette), runs);
+		snapshot.decodeIndices(); // validate
+		return snapshot;
+	}
+
+	public static List<BlockChange> parseBlockUpdate(JsonObject o) throws ProtocolException {
+		expectType(o, BLOCK_UPDATE);
+		List<BlockChange> out = new ArrayList<>();
+		for (JsonElement e : array(o, "blocks")) {
+			if (!e.isJsonObject()) {
+				throw new ProtocolException("blocks entries must be objects");
+			}
+			JsonObject b = e.getAsJsonObject();
+			out.add(new BlockChange(integer(b, "x"), integer(b, "y"), integer(b, "z"), string(b, "state")));
+		}
+		return out;
+	}
+
+	public static String parseError(JsonObject o) throws ProtocolException {
+		expectType(o, ERROR);
+		return string(o, "message");
+	}
+
+	// ---- helpers ----
+
+	private static JsonObject message(String type) {
+		JsonObject o = new JsonObject();
+		o.addProperty("type", type);
+		return o;
+	}
+
+	private static JsonObject vec(int x, int y, int z) {
+		JsonObject o = new JsonObject();
+		o.addProperty("x", x);
+		o.addProperty("y", y);
+		o.addProperty("z", z);
+		return o;
+	}
+
+	private static void expectType(JsonObject o, String expected) throws ProtocolException {
+		String actual = type(o);
+		if (!expected.equals(actual)) {
+			throw new ProtocolException("expected type '" + expected + "', got '" + actual + "'");
+		}
+	}
+
+	private static int[] vec(JsonObject o, String key) throws ProtocolException {
+		JsonElement e = o.get(key);
+		if (e == null || !e.isJsonObject()) {
+			throw new ProtocolException("missing object '" + key + "'");
+		}
+		JsonObject v = e.getAsJsonObject();
+		return new int[] {integer(v, "x"), integer(v, "y"), integer(v, "z")};
+	}
+
+	private static JsonArray array(JsonObject o, String key) throws ProtocolException {
+		JsonElement e = o.get(key);
+		if (e == null || !e.isJsonArray()) {
+			throw new ProtocolException("missing array '" + key + "'");
+		}
+		return e.getAsJsonArray();
+	}
+
+	private static String string(JsonObject o, String key) throws ProtocolException {
+		return asString(o.get(key), "'" + key + "'");
+	}
+
+	private static int integer(JsonObject o, String key) throws ProtocolException {
+		return asInt(o.get(key), "'" + key + "'");
+	}
+
+	private static String asString(JsonElement e, String what) throws ProtocolException {
+		if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) {
+			throw new ProtocolException(what + " must be a string");
+		}
+		return e.getAsString();
+	}
+
+	private static int asInt(JsonElement e, String what) throws ProtocolException {
+		if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+			throw new ProtocolException(what + " must be a number");
+		}
+		double d = e.getAsDouble();
+		if (d != Math.rint(d) || d < Integer.MIN_VALUE || d > Integer.MAX_VALUE) {
+			throw new ProtocolException(what + " must be an integer");
+		}
+		return (int) d;
+	}
+}

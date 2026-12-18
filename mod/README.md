@@ -10,12 +10,23 @@ Minecraft 26.x is unobfuscated, so code uses Mojang's names directly (no Yarn).
 .\gradlew.bat runServer    # dev server (accept run/eula.txt first)
 ```
 
+## Viewer server
+When a world or server starts, the mod listens on `ws://0.0.0.0:8765` and streams the region to viewers.
+Protocol: [docs/protocol.md](../docs/protocol.md).
+
+Test it with the command-line client while a world is open:
+```
+.\gradlew.bat testClient                                   # snapshot summary, then live block updates
+.\gradlew.bat testClient --args="ws://192.168.1.20:8765 --once"   # other PC, exit after snapshot
+```
+
 ## Config
-`config/artable.json` (created on first launch):
-`dimension`, `originX/Y/Z` (minimum corner), `sizeX/Y/Z` (default 32), `scanOnStart`.
+`config/artable.json` (created on first launch, new options added automatically):
+`dimension`, `originX/Y/Z` (minimum corner), `sizeX/Y/Z` (default 32), `scanOnStart`,
+`bindAddress` (default `0.0.0.0`; `127.0.0.1` for this PC only), `port` (default 8765).
 
 ## Commands (op level 2)
-- `/artable info`: show the region
+- `/artable info`: show the region, viewer server address and connected viewers
 - `/artable origin <x y z>`: move the region's minimum corner (uses your current dimension) and save
 - `/artable scan`: read every block, log the 20 most common states, write the full list to `artable/region-dump.txt` in the game directory
 

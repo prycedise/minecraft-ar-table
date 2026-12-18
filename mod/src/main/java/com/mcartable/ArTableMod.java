@@ -6,6 +6,7 @@ import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -38,6 +39,7 @@ public class ArTableMod implements ModInitializer {
 
 	private Path configFile;
 	private ArTableConfig config;
+	private RegionStreamer streamer;
 
 	@Override
 	public void onInitialize() {
@@ -48,6 +50,18 @@ public class ArTableMod implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			if (config.scanOnStart) {
 				scanAndLog(server);
+			}
+			streamer = RegionStreamer.start(server, config, version("minecraft"), version(MOD_ID));
+		});
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			if (streamer != null) {
+				streamer.stop();
+				streamer = null;
+			}
+		});
+		ServerTickEvents.END_SERVER_TICK.register(server -> {
+			if (streamer != null) {
+				streamer.flush();
 			}
 		});
 
@@ -70,8 +84,17 @@ public class ArTableMod implements ModInitializer {
 	}
 
 	private int info(CommandContext<CommandSourceStack> ctx) {
-		ctx.getSource().sendSuccess(() -> Component.literal("AR Table region " + config.region() + " in " + config.dimension), false);
+		String server = streamer == null ? "viewer server not running"
+				: "viewer server " + streamer.address() + ", " + streamer.viewerCount() + " viewer(s)";
+		ctx.getSource().sendSuccess(() -> Component.literal("AR Table region " + config.region() + " in " + config.dimension
+				+ "; " + server), false);
 		return 1;
+	}
+
+	private static String version(String modId) {
+		return FabricLoader.getInstance().getModContainer(modId)
+				.map(c -> c.getMetadata().getVersion().getFriendlyString())
+				.orElse("unknown");
 	}
 
 	private int setOrigin(CommandContext<CommandSourceStack> ctx) {
@@ -79,6 +102,9 @@ public class ArTableMod implements ModInitializer {
 		config.setOrigin(pos.getX(), pos.getY(), pos.getZ());
 		config.dimension = ctx.getSource().getLevel().dimension().identifier().toString();
 		config.save(configFile);
+		if (streamer != null) {
+			streamer.regionChanged();
+		}
 		ctx.getSource().sendSuccess(() -> Component.literal("AR Table region is now " + config.region() + " in " + config.dimension), true);
 		return 1;
 	}

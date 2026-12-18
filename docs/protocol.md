@@ -1,0 +1,110 @@
+# Viewer protocol, version 0
+
+WebSocket between the mod (server) and the viewer (client). Every frame is a UTF-8 JSON **text** frame
+holding one object with a string `type`. Unknown fields must be ignored, so fields can be added without
+bumping the version.
+
+- Default address: `ws://<pc-ip>:8765`. Set `bindAddress` and `port` in `config/artable.json`.
+- Implementation: `mod/src/main/java/com/mcartable/protocol/Protocol.java` (encode/decode),
+  `SectionSnapshot.java` (section encoding), `net/StreamServer.java` (session handling).
+- Coordinates are integer world block coordinates unless stated otherwise.
+- Block states are strings in Minecraft's command syntax, e.g.
+  `minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]`.
+
+## Session
+
+```
+viewer                                server
+  | hello {protocol, client}  ------>  |
+  | <------  hello {protocol, server, minecraft}
+  | <------  region_info {..., sectionCount: N}
+  | <------  section_snapshot  x N
+  | <------  block_update ...  (any time after the snapshot)
+  | <------  region_info + N x section_snapshot again if the region moves
+```
+
+1. The viewer must send `hello` first. Anything else first gets an `error` and the connection is closed.
+2. If `protocol` does not equal the server's version, the server sends `error` and closes the connection.
+3. The server replies `hello`, then `region_info`, then exactly `sectionCount` `section_snapshot` messages.
+4. After that it sends `block_update` whenever blocks inside the region change (batched once per game tick,
+   20 per second at most).
+5. A new `region_info` means "throw away everything and rebuild": the region moved (`/artable origin`) or
+   too many blocks changed in one tick (more than 4096). The `section_snapshot` messages follow as in step 3.
+
+A malformed message after `hello` gets an `error` reply; the connection stays open.
+
+## Server to viewer
+
+### `hello`
+```json
+{"type": "hello", "protocol": 0, "server": "artable 0.1.0", "minecraft": "26.4.1"}
+```
+
+### `region_info`
+```json
+{
+  "type": "region_info",
+  "dimension": "minecraft:overworld",
+  "origin": {"x": -4, "y": 81, "z": -8},
+  "size": {"x": 32, "y": 32, "z": 32},
+  "paletteVersion": "26.4.1",
+  "sectionCount": 27
+}
+```
+`origin` is the region's minimum corner (inclusive); the region covers `origin` to `origin + size - 1`.
+`paletteVersion` is the Minecraft version the block state names come from.
+`sectionCount` is how many `section_snapshot` messages follow.
+
+### `section_snapshot`
+```json
+{
+  "type": "section_snapshot",
+  "section": {"x": 0, "y": 5, "z": -1},
+  "palette": ["minecraft:air", "minecraft:oak_log[axis=y]"],
+  "indices": [300, 0, 1, 1, 3795, 0]
+}
+```
+- `section` is in section coordinates: block coordinate divided by 16, rounded down
+  (`floor(block / 16)`). The section covers blocks `section * 16` to `section * 16 + 15` on each axis.
+- One snapshot is sent for every section the region touches, even partly.
+- `palette` lists the distinct block states in this section.
+- `indices` is run-length encoded as a flat list of pairs: `[length, paletteIndex, length, paletteIndex, ...]`.
+  The lengths add up to exactly 4096.
+- Block order is **x fastest, then z, then y**. Local index = `(ly * 16 + lz) * 16 + lx`, where
+  `lx = x - section.x * 16` (same for y and z).
+- Positions outside the region are sent as `minecraft:air`. Viewers should also clip to the region bounds.
+
+### `block_update`
+```json
+{"type": "block_update", "blocks": [{"x": 3, "y": 85, "z": 0, "state": "minecraft:stone"}]}
+```
+The current state of every block that changed inside the region since the last update. Only sent after
+the snapshot is complete.
+
+### `error`
+```json
+{"type": "error", "message": "first message must be hello"}
+```
+
+### `entities` (planned, milestone 7)
+Other players' positions in world coordinates. Not sent yet.
+
+## Viewer to server
+
+### `hello`
+```json
+{"type": "hello", "protocol": 0, "client": "android-viewer"}
+```
+
+### `pose` (planned, milestone 5)
+Device position and rotation in world coordinates, at about 20 Hz. Accepted and ignored for now.
+
+### `edit` (planned, milestone 6)
+`{"action": "break" | "place", "x", "y", "z", "state"}`. Accepted and ignored for now. When implemented,
+the server will check that the position is inside the region and the block is permitted.
+
+## Security note
+
+The server has no authentication yet. With the default `bindAddress` of `0.0.0.0`, anyone on the same
+network can connect and read the region. Set `bindAddress` to `127.0.0.1` to allow only this PC.
+Authentication must be added before `edit` is implemented.

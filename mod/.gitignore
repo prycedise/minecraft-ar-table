@@ -3,6 +3,7 @@ build/
 out/
 classes/
 run/
+logs/
 bin/
 .idea/
 *.iml

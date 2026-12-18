@@ -1,0 +1,70 @@
+package com.mcartable.protocol;
+
+import com.google.gson.JsonObject;
+import com.mcartable.region.Region;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ProtocolTest {
+	@Test
+	void helloRoundTrip() throws Exception {
+		Protocol.ClientHello c = Protocol.parseClientHello(Protocol.parse(Protocol.clientHello("phone")));
+		assertEquals(new Protocol.ClientHello(0, "phone"), c);
+
+		Protocol.ServerHello s = Protocol.parseServerHello(Protocol.parse(Protocol.serverHello("artable 0.1", "26.4.1")));
+		assertEquals(new Protocol.ServerHello(0, "artable 0.1", "26.4.1"), s);
+	}
+
+	@Test
+	void regionInfoRoundTrip() throws Exception {
+		Protocol.RegionInfo info = new Protocol.RegionInfo("minecraft:overworld", new Region(-4, 81, -8, 32, 32, 32), "26.4.1", 27);
+		assertEquals(info, Protocol.parseRegionInfo(Protocol.parse(Protocol.regionInfo(info))));
+	}
+
+	@Test
+	void blockUpdateRoundTrip() throws Exception {
+		List<Protocol.BlockChange> blocks = List.of(
+				new Protocol.BlockChange(1, 2, 3, "minecraft:stone"),
+				new Protocol.BlockChange(-1, 64, 0, "minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"));
+		assertEquals(blocks, Protocol.parseBlockUpdate(Protocol.parse(Protocol.blockUpdate(blocks))));
+	}
+
+	@Test
+	void errorRoundTrip() throws Exception {
+		assertEquals("nope", Protocol.parseError(Protocol.parse(Protocol.error("nope"))));
+	}
+
+	@Test
+	void sectionSnapshotRoundTrip() throws Exception {
+		Region region = new Region(0, 0, 0, 16, 16, 16);
+		SectionSnapshot s = SectionSnapshot.encode(region, new Region.SectionPos(0, 0, 0),
+				(x, y, z) -> y < 4 ? "minecraft:stone" : (x == 3 && z == 5 ? "minecraft:oak_log[axis=y]" : "minecraft:air"));
+		SectionSnapshot back = Protocol.parseSectionSnapshot(Protocol.parse(Protocol.sectionSnapshot(s)));
+		assertEquals(s.palette(), back.palette());
+		assertArrayEquals(s.runs(), back.runs());
+		assertArrayEquals(s.decodeIndices(), back.decodeIndices());
+	}
+
+	@Test
+	void rejectsBadMessages() {
+		assertThrows(ProtocolException.class, () -> Protocol.parse("not json {"));
+		assertThrows(ProtocolException.class, () -> Protocol.parse("[1,2]"));
+		assertThrows(ProtocolException.class, () -> Protocol.parse("{\"x\":1}"));
+		assertThrows(ProtocolException.class, () -> Protocol.parseClientHello(Protocol.parse("{\"type\":\"hello\",\"protocol\":\"0\"}")));
+		assertThrows(ProtocolException.class, () -> Protocol.parseClientHello(Protocol.parse("{\"type\":\"hello\",\"protocol\":0.5}")));
+		assertThrows(ProtocolException.class, () -> Protocol.parseBlockUpdate(Protocol.parse("{\"type\":\"hello\"}")));
+	}
+
+	@Test
+	void rejectsSnapshotWithWrongBlockCount() throws Exception {
+		JsonObject bad = Protocol.parse("{\"type\":\"section_snapshot\",\"section\":{\"x\":0,\"y\":0,\"z\":0},"
+				+ "\"palette\":[\"minecraft:air\"],\"indices\":[4095,0]}");
+		assertThrows(ProtocolException.class, () -> Protocol.parseSectionSnapshot(bad));
+		JsonObject badIndex = Protocol.parse("{\"type\":\"section_snapshot\",\"section\":{\"x\":0,\"y\":0,\"z\":0},"
+				+ "\"palette\":[\"minecraft:air\"],\"indices\":[4096,1]}");
+		assertThrows(ProtocolException.class, () -> Protocol.parseSectionSnapshot(badIndex));
+	}
+}

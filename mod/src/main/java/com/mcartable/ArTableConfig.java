@@ -24,6 +24,9 @@ public final class ArTableConfig {
 	public int sizeZ = 32;
 	/** Scan and log the region once when the server has started. */
 	public boolean scanOnStart = true;
+	/** Address the viewer WebSocket server binds to. 0.0.0.0 lets a phone on the same network connect. */
+	public String bindAddress = "0.0.0.0";
+	public int port = 8765;
 
 	public Region region() {
 		return new Region(originX, originY, originZ, sizeX, sizeY, sizeZ);
@@ -41,6 +44,7 @@ public final class ArTableConfig {
 				ArTableConfig config = GSON.fromJson(reader, ArTableConfig.class);
 				if (config != null) {
 					config.region(); // validate size
+					config.save(file); // write any options added since the file was created
 					return config;
 				}
 			} catch (IOException | JsonParseException | IllegalArgumentException e) {

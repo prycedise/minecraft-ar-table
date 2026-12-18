@@ -1,0 +1,148 @@
+package com.mcartable;
+
+import com.mcartable.net.RegionSource;
+import com.mcartable.net.StreamServer;
+import com.mcartable.protocol.Protocol;
+import com.mcartable.region.Region;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Connects the running Minecraft server to the {@link StreamServer}: reads blocks for snapshots,
+ * collects block changes inside the region and sends them once per tick.
+ */
+public final class RegionStreamer implements RegionSource {
+	/** More changes than this in one tick are sent as a full resnapshot instead. */
+	private static final int MAX_UPDATES_PER_TICK = 4096;
+
+	private static volatile RegionStreamer active;
+
+	private final MinecraftServer server;
+	private final ArTableConfig config;
+	private final StreamServer streamServer;
+	private final Set<Long> pending = ConcurrentHashMap.newKeySet();
+	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+	private volatile ServerLevel level;
+	private volatile Region region;
+
+	private RegionStreamer(MinecraftServer server, ArTableConfig config, String minecraftVersion, String modVersion) {
+		this.server = server;
+		this.config = config;
+		refreshRegion();
+		this.streamServer = new StreamServer(new InetSocketAddress(config.bindAddress, config.port), server,
+				this, "artable " + modVersion, minecraftVersion);
+	}
+
+	/** Starts the WebSocket server. Returns null (and logs) if it could not bind. */
+	public static RegionStreamer start(MinecraftServer server, ArTableConfig config, String minecraftVersion, String modVersion) {
+		RegionStreamer streamer = new RegionStreamer(server, config, minecraftVersion, modVersion);
+		try {
+			streamer.streamServer.startAndWait(5000);
+		} catch (Exception e) {
+			ArTableMod.LOGGER.error("Could not start viewer server on {}:{}. Is the port in use? Change 'port' in config/artable.json.",
+					config.bindAddress, config.port, e);
+			try {
+				streamer.streamServer.stop(0);
+			} catch (InterruptedException ignored) {
+				Thread.currentThread().interrupt();
+			}
+			return null;
+		}
+		active = streamer;
+		return streamer;
+	}
+
+	public void stop() {
+		if (active == this) {
+			active = null;
+		}
+		try {
+			streamServer.stop(1000);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		ArTableMod.LOGGER.info("Viewer WebSocket server stopped");
+	}
+
+	/** Called by {@code LevelChunkMixin} for every block state change, on any level. */
+	public static void onBlockChanged(Level level, BlockPos pos) {
+		RegionStreamer s = active;
+		if (s != null && level == s.level && s.region.contains(pos.getX(), pos.getY(), pos.getZ())) {
+			s.pending.add(pos.asLong());
+		}
+	}
+
+	/** Sends the changes collected during this tick. Call at the end of each server tick. */
+	public void flush() {
+		if (pending.isEmpty()) {
+			return;
+		}
+		List<Long> positions = new ArrayList<>(pending);
+		pending.removeAll(positions);
+		if (positions.size() > MAX_UPDATES_PER_TICK) {
+			streamServer.resendFullState();
+			return;
+		}
+		List<Protocol.BlockChange> changes = new ArrayList<>(positions.size());
+		for (long packed : positions) {
+			BlockPos pos = BlockPos.of(packed);
+			changes.add(new Protocol.BlockChange(pos.getX(), pos.getY(), pos.getZ(), stateAt(pos.getX(), pos.getY(), pos.getZ())));
+		}
+		streamServer.broadcastBlockUpdates(changes);
+	}
+
+	/** Re-reads the region from config and resends everything to viewers. Call on the server thread. */
+	public void regionChanged() {
+		refreshRegion();
+		pending.clear();
+		streamServer.resendFullState();
+	}
+
+	private void refreshRegion() {
+		ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, Identifier.parse(config.dimension));
+		ServerLevel l = server.getLevel(key);
+		if (l == null) {
+			ArTableMod.LOGGER.error("Dimension {} not found, streaming the overworld instead", config.dimension);
+			l = server.overworld();
+		}
+		level = l;
+		region = config.region();
+	}
+
+	public int viewerCount() {
+		return streamServer.viewerCount();
+	}
+
+	public String address() {
+		return "ws://" + config.bindAddress + ":" + config.port;
+	}
+
+	// ---- RegionSource (server thread) ----
+
+	@Override
+	public String dimension() {
+		return level.dimension().identifier().toString();
+	}
+
+	@Override
+	public Region region() {
+		return region;
+	}
+
+	@Override
+	public String stateAt(int x, int y, int z) {
+		return BlockStateParser.serialize(level.getBlockState(cursor.set(x, y, z)));
+	}
+}
