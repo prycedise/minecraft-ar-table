@@ -5,6 +5,7 @@ import com.mcartable.protocol.Protocol;
 import com.mcartable.protocol.ProtocolException;
 import com.mcartable.protocol.SectionSnapshot;
 import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.framing.CloseFrame;
 import org.java_websocket.handshake.ServerHandshake;
 
 import java.net.URI;
@@ -139,8 +140,11 @@ public final class TestClient extends WebSocketClient {
 
 	@Override
 	public void onClose(int code, String reason, boolean remote) {
-		System.out.println("Disconnected (" + code + (reason.isEmpty() ? "" : ", " + reason) + ")");
-		if (code != 1000 && exitCode == 0 && done.getCount() > 0) {
+		// 1000 = normal close, 1001 = going away (the world or server was closed). Both are clean.
+		boolean clean = code == CloseFrame.NORMAL || code == CloseFrame.GOING_AWAY;
+		System.out.println((clean ? "Server closed the connection" : "Disconnected unexpectedly")
+				+ " (" + code + (reason.isEmpty() ? "" : ", " + reason) + ")");
+		if (!clean && exitCode == 0 && done.getCount() > 0) {
 			exitCode = 1;
 		}
 		done.countDown();
