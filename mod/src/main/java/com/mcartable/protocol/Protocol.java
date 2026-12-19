@@ -117,6 +117,15 @@ public final class Protocol {
 	public record PlayerInfo(String id, String name, double x, double y, double z, float yaw, float headYaw,
 			float pitch, boolean sneaking) {}
 
+	/**
+	 * Any other entity near the region: an animal or monster, a dropped item or a vehicle. {@code type} is its
+	 * entity type ("minecraft:cow"); {@code width}/{@code height} its hitbox in blocks. {@code look} names a
+	 * model from {@code entity_models} (null: draw a box), {@code scale} its size factor. A dropped item has
+	 * {@code block} (a block state, drawn as a small block) or {@code item} (a flat texture), else neither.
+	 */
+	public record MobInfo(String id, String type, double x, double y, double z, float yaw, float headYaw, float pitch,
+			float width, float height, String look, float scale, String block, String item) {}
+
 	// ---- encoding ----
 
 	public static String clientHello(String client) {
@@ -309,7 +318,86 @@ public final class Protocol {
 	 * player standing still gives the same text every time and the server can skip resending it.
 	 */
 	public static String entities(List<PlayerInfo> players) {
+		return entities(players, List.of());
+	}
+
+	/** Players and other entities (see {@link MobInfo}); {@code mobs} is left out when empty. */
+	public static String entities(List<PlayerInfo> players, List<MobInfo> mobs) {
 		JsonObject o = message(ENTITIES);
+		if (!mobs.isEmpty()) {
+			JsonArray arr = new JsonArray();
+			for (MobInfo m : mobs) {
+				JsonObject e = new JsonObject();
+				e.addProperty("id", m.id());
+				e.addProperty("type", m.type());
+				JsonObject position = new JsonObject();
+				position.addProperty("x", round(m.x(), 100));
+				position.addProperty("y", round(m.y(), 100));
+				position.addProperty("z", round(m.z(), 100));
+				e.add("position", position);
+				e.addProperty("yaw", round(m.yaw(), 10));
+				e.addProperty("headYaw", round(m.headYaw(), 10));
+				e.addProperty("pitch", round(m.pitch(), 10));
+				JsonArray size = new JsonArray();
+				size.add(round(m.width(), 100));
+				size.add(round(m.height(), 100));
+				e.add("size", size);
+				if (m.look() != null) {
+					e.addProperty("look", m.look());
+				}
+				if (m.scale() != 1f) {
+					e.addProperty("scale", round(m.scale(), 1000));
+				}
+				if (m.block() != null) {
+					e.addProperty("block", m.block());
+				}
+				if (m.item() != null) {
+					e.addProperty("item", m.item());
+				}
+				arr.add(e);
+			}
+			o.add("mobs", arr);
+		}
+		appendPlayers(o, players);
+		return GSON.toJson(o);
+	}
+
+	public static final String ENTITY_MODELS = "entity_models";
+
+	/** Entity models by look key, and the PNGs they (and flat item icons) use, by texture name. */
+	public static String entityModels(java.util.Map<String, JsonObject> models, java.util.Map<String, byte[]> textures) {
+		JsonObject o = message(ENTITY_MODELS);
+		JsonObject t = new JsonObject();
+		textures.forEach((name, png) -> t.addProperty(name, java.util.Base64.getEncoder().encodeToString(png)));
+		o.add("textures", t);
+		JsonObject m = new JsonObject();
+		models.forEach(m::add);
+		o.add("models", m);
+		return GSON.toJson(o);
+	}
+
+	public static List<MobInfo> parseMobs(JsonObject o) throws ProtocolException {
+		expectType(o, ENTITIES);
+		List<MobInfo> out = new ArrayList<>();
+		if (!o.has("mobs")) {
+			return out;
+		}
+		for (JsonElement el : o.getAsJsonArray("mobs")) {
+			JsonObject m = el.getAsJsonObject();
+			JsonObject v = m.getAsJsonObject("position");
+			JsonArray size = m.getAsJsonArray("size");
+			out.add(new MobInfo(string(m, "id"), string(m, "type"), number(v, "x"), number(v, "y"), number(v, "z"),
+					(float) number(m, "yaw"), (float) number(m, "headYaw"), (float) number(m, "pitch"),
+					size.get(0).getAsFloat(), size.get(1).getAsFloat(),
+					m.has("look") ? m.get("look").getAsString() : null,
+					m.has("scale") ? m.get("scale").getAsFloat() : 1f,
+					m.has("block") ? m.get("block").getAsString() : null,
+					m.has("item") ? m.get("item").getAsString() : null));
+		}
+		return out;
+	}
+
+	private static void appendPlayers(JsonObject o, List<PlayerInfo> players) {
 		JsonArray arr = new JsonArray();
 		for (PlayerInfo p : players) {
 			JsonObject e = new JsonObject();
@@ -329,7 +417,6 @@ public final class Protocol {
 			arr.add(e);
 		}
 		o.add("players", arr);
-		return GSON.toJson(o);
 	}
 
 	/** The blocks a viewer can place, by tab. Each block is {@code [state, name]}. */

@@ -102,6 +102,10 @@ The region is centred on the placement point, bottom at y = 0, one Unity unit pe
 - Without Unity (needs the .NET 10 SDK): `dotnet test viewer/DotNet/ArTable.Core.Tests.csproj`
 
 ## Current look
-Blocks are flat colours (`Core/World/BlockAppearance.cs`) with Minecraft-style face shading, and every
-block is drawn as a full cube. Small plants, torches, flowers and similar are not drawn yet. A texture
-atlas comes later; Minecraft's textures can't be shipped, so they would be read from the player's own game files.
+Blocks use the game's own textures and shapes, sent by the mod from the player's game files (flat colours
+from `Core/World/BlockAppearance.cs` until they arrive). Other players are small blocky figures with their
+names. Animals, monsters, dropped items, boats and minecarts come with the game's models and textures when
+the server runs inside the game (single player or a LAN world), with turning heads and walking legs; on a
+dedicated server they are boxes the size of each entity. Dropped blocks are small spinning blocks, other
+items flat spinning pictures. All of them share one mesh, rebuilt each frame (`MobFigures`), so a herd costs
+one draw call.

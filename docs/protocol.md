@@ -19,7 +19,8 @@ viewer                                server
   | <------  hello {protocol, server, minecraft}
   | <------  region_info {..., sectionCount: N}
   | <------  section_snapshot  x N
-  | <------  entities  (soon after the snapshot, then whenever players near the region change)
+  | <------  entities  (soon after the snapshot, then whenever players or mobs near the region change;
+  |                     entity_models first when it uses models the viewer lacks)
   | <------  block_update ...  (any time after the snapshot)
   | <------  section_snapshot  (again, for sections whose chunk was not loaded yet, once it loads)
   | <------  region_info + N x section_snapshot again if the region moves
@@ -167,6 +168,53 @@ missing from it has left, and an empty list means nobody is near.
 - `yaw` is the body's facing, `headYaw` the head's, `pitch` the head's tilt, all Minecraft angles in
   degrees rounded to 1/10 (see `pose`). `headYaw` may be left out (same as `yaw`).
 - `sneaking` is only present when true.
+
+Other entities come in the same message as `mobs` (left out when there are none):
+```json
+{"type": "entities", "players": [], "mobs": [
+  {"id": "5d1b...", "type": "minecraft:cow", "position": {"x": 3.5, "y": 64.0, "z": 7.25},
+   "yaw": 90.0, "headYaw": 110.0, "pitch": 0.0, "size": [0.9, 1.4],
+   "look": "3|minecraft:textures/entity/cow/temperate_cow.png", "scale": 0.5},
+  {"id": "a0c2...", "type": "minecraft:item", "position": {"x": 1.2, "y": 64.0, "z": 2.9},
+   "yaw": 0.0, "headYaw": 0.0, "pitch": 0.0, "size": [0.25, 0.25], "item": "minecraft:item/diamond"}]}
+```
+- Included: living entities other than players (animals, monsters, villagers, golems, armour stands),
+  dropped items, boats and minecarts, near the region like players, at most `maxMobs` (default 128) per
+  viewer. Off with `mobsEnabled: false`. Invisible entities are left out.
+- `yaw` is the body's facing (for living things), `size` the hitbox width and height in blocks.
+- `look` (optional) names a model from `entity_models`, sent before the first `entities` that uses it;
+  `scale` (default 1) is the size factor the game draws it with (babies of some kinds, slimes). Without a
+  look, draw a box of `size`. Looks are only available where the game's client code runs the server
+  (single player, LAN worlds); a dedicated server sends none.
+- A dropped item has `block` (a block state; its textures come in `block_textures` first) or `item` (a
+  texture whose PNG comes in `entity_models` first), or neither.
+
+### `entity_models`
+```json
+{"type": "entity_models",
+ "textures": {"minecraft:textures/entity/cow/temperate_cow.png#0,0,8,8": "<base64 PNG>"},
+ "models": {"3|minecraft:textures/entity/cow/temperate_cow.png": {
+   "texture": "minecraft:textures/entity/cow/temperate_cow.png",
+   "placement": {"lift": 1.501},
+   "parts": [{"name": "root", "pivot": [0, 0, 0], "children": [
+     {"name": "head", "pivot": [0, 4, -8], "rotation": [0.0, 0.0, 0.0],
+      "cubes": [[{"texture": "minecraft:textures/entity/cow/temperate_cow.png#0,0,8,8",
+                  "corners": [4, -4, -6, 0, 0,  -4, -4, -6, 1, 0,  -4, 4, -6, 1, 1,  4, 4, -6, 0, 1]}]]}]}]}}}
+```
+Entity models as the game draws them, in its resting pose, sent once per connection before first use.
+- Model space is the game's: sixteenths of a block, y down, the front towards -z. Each part has a `pivot`
+  and `rotation` (radians, applied z, then y, then x) relative to its parent, optional `scale`, boxes
+  (`cubes`, each a list of faces) and `children`. `name` is the game's part name (`head`, `left_front_leg`,
+  `right_arm`...), which viewers use to turn heads and swing legs.
+- Each face has four `corners` of x, y, z, u, v, anticlockwise seen from outside. Its `texture` is that
+  face's rectangle of the entity texture, cut out and scaled to 16x16 (named `<texture>#x,y,w,h`); u and v
+  go from 0 to 1 across the cut-out, v down.
+- To draw: the game flips model space to the world with x and y negated, then lifts it by `placement.lift`
+  blocks (1.501 for living things), turns it by `placement.turn` degrees about the vertical (boats: 90) and
+  turns the whole by 180 - `yaw`, after moving it by `placement.offset` blocks (boats and minecarts float
+  0.375 up). The entity's `scale` applies to all of it.
+- `textures` may also hold flat item textures for `mobs` entries' `item`.
+- Extra layers (sheep wool, armour, saddles, glowing eyes) are not included.
 
 ## Viewer to server
 

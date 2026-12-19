@@ -108,6 +108,64 @@ public final class TextureLibrary {
 		return data;
 	}
 
+	private final Map<String, String> itemTextureCache = new ConcurrentHashMap<>();
+
+	/**
+	 * The flat texture an item like {@code minecraft:diamond} is drawn with (its model's {@code layer0}, found
+	 * through {@code items/<id>.json}), or null if there is none (block items, special models).
+	 */
+	public String itemTexture(String itemId) {
+		String cached = itemTextureCache.get(itemId);
+		if (cached != null) {
+			return cached.isEmpty() ? null : cached;
+		}
+		String texture = null;
+		try {
+			JsonObject item = json(assetPath(itemId, "items", ".json"));
+			String model = item == null ? null : firstModel(item.get("model"), 0);
+			if (model != null) {
+				String layer = load(model).textures().get("layer0");
+				if (layer != null && !layer.startsWith("#")) {
+					texture = layer.contains(":") ? layer : "minecraft:" + layer;
+				}
+			}
+		} catch (RuntimeException | IOException e) {
+			LOGGER.debug("No item texture for {}: {}", itemId, e.toString());
+		}
+		if (texture != null && png(texture) == null) {
+			texture = null;
+		}
+		itemTextureCache.put(itemId, texture == null ? "" : texture);
+		return texture;
+	}
+
+	/** The first plain model id in an item definition (which may nest conditions, selects and so on). */
+	private static String firstModel(JsonElement e, int depth) {
+		if (e == null || depth > 8) {
+			return null;
+		}
+		if (e.isJsonObject()) {
+			JsonObject o = e.getAsJsonObject();
+			if (o.has("model") && o.get("model").isJsonPrimitive()) {
+				return o.get("model").getAsString();
+			}
+			for (Map.Entry<String, JsonElement> child : o.entrySet()) {
+				String found = firstModel(child.getValue(), depth + 1);
+				if (found != null) {
+					return found;
+				}
+			}
+		} else if (e.isJsonArray()) {
+			for (JsonElement child : e.getAsJsonArray()) {
+				String found = firstModel(child, depth + 1);
+				if (found != null) {
+					return found;
+				}
+			}
+		}
+		return null;
+	}
+
 	/** Elements as sent to viewers (see block_textures in docs/protocol.md). */
 	public static JsonArray toJson(List<Element> elements) {
 		JsonArray out = new JsonArray();

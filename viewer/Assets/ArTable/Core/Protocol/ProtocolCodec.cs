@@ -380,6 +380,113 @@ namespace ArTable.Core.Protocol
             return players;
         }
 
+        /// <summary>The other entities in an <c>entities</c> message (empty if it has none).</summary>
+        public static List<MobInfo> ParseMobs(JObject o)
+        {
+            ExpectType(o, EntitiesType);
+            var mobs = new List<MobInfo>();
+            if (o["mobs"] == null) return mobs;
+            foreach (JToken t in GetArray(o, "mobs"))
+            {
+                if (!(t is JObject m) || !(m["position"] is JObject pos))
+                    throw new ProtocolException("mobs entries need a 'position'");
+                float yaw = (float)Finite(m["yaw"], "'yaw'");
+                var mob = new MobInfo
+                {
+                    Id = GetString(m, "id"),
+                    Type = m["type"]?.Type == JTokenType.String ? (string)m["type"] : "",
+                    X = Finite(pos["x"], "'x'"),
+                    Y = Finite(pos["y"], "'y'"),
+                    Z = Finite(pos["z"], "'z'"),
+                    Yaw = yaw,
+                    HeadYaw = m["headYaw"] != null ? (float)Finite(m["headYaw"], "'headYaw'") : yaw,
+                    Pitch = m["pitch"] != null ? (float)Finite(m["pitch"], "'pitch'") : 0,
+                    Look = m["look"]?.Type == JTokenType.String ? (string)m["look"] : null,
+                    Scale = m["scale"] != null ? (float)Finite(m["scale"], "scale") : 1,
+                    Block = m["block"]?.Type == JTokenType.String ? (string)m["block"] : null,
+                    Item = m["item"]?.Type == JTokenType.String ? (string)m["item"] : null,
+                };
+                if (m["size"] is JArray size && size.Count == 2)
+                {
+                    mob.Width = (float)Finite(size[0], "'size'");
+                    mob.Height = (float)Finite(size[1], "'size'");
+                }
+                mobs.Add(mob);
+            }
+            return mobs;
+        }
+
+        public const string EntityModelsType = "entity_models";
+
+        /// <summary>Entity models by look key, and the PNGs (cut-out faces, item icons) they need.</summary>
+        public static EntityModels ParseEntityModels(JObject o)
+        {
+            ExpectType(o, EntityModelsType);
+            var result = new EntityModels();
+            if (o["textures"] is JObject textures)
+            {
+                foreach (var p in textures.Properties())
+                {
+                    try
+                    {
+                        result.Textures[p.Name] = Convert.FromBase64String(AsString(p.Value, $"texture '{p.Name}'"));
+                    }
+                    catch (FormatException)
+                    {
+                        throw new ProtocolException($"texture '{p.Name}' is not base64");
+                    }
+                }
+            }
+            if (o["models"] is JObject models)
+            {
+                foreach (var p in models.Properties())
+                {
+                    if (!(p.Value is JObject m) || !(m["parts"] is JArray parts) || parts.Count == 0 || !(parts[0] is JObject root))
+                        throw new ProtocolException($"entity model '{p.Name}' needs parts");
+                    var info = new EntityModelInfo
+                    {
+                        Texture = m["texture"]?.Type == JTokenType.String ? (string)m["texture"] : "",
+                        Root = ParsePart(root, 0),
+                    };
+                    if (m["placement"] is JObject place)
+                    {
+                        if (place["offset"] != null) info.Offset = Floats(place["offset"], 3, "offset");
+                        if (place["turn"] != null) info.Turn = (float)Finite(place["turn"], "turn");
+                        if (place["lift"] != null) info.Lift = (float)Finite(place["lift"], "lift");
+                    }
+                    result.Models[p.Name] = info;
+                }
+            }
+            return result;
+        }
+
+        private static EntityPart ParsePart(JObject o, int depth)
+        {
+            if (depth > 32) throw new ProtocolException("entity model parts nest too deep");
+            var part = new EntityPart { Name = o["name"]?.Type == JTokenType.String ? (string)o["name"] : "" };
+            if (o["pivot"] != null) part.Pivot = Floats(o["pivot"], 3, "pivot");
+            if (o["rotation"] != null) part.Rotation = Floats(o["rotation"], 3, "rotation");
+            if (o["scale"] != null) part.Scale = Floats(o["scale"], 3, "scale");
+            if (o["cubes"] is JArray cubes)
+            {
+                foreach (JToken c in cubes)
+                {
+                    if (!(c is JArray faces)) throw new ProtocolException("entity cubes must be arrays of faces");
+                    var cube = new List<EntityFace>();
+                    foreach (JToken f in faces)
+                    {
+                        if (!(f is JObject face)) throw new ProtocolException("entity faces must be objects");
+                        cube.Add(new EntityFace { Texture = GetString(face, "texture"), Corners = Floats(face["corners"], 20, "corners") });
+                    }
+                    part.Cubes.Add(cube);
+                }
+            }
+            if (o["children"] is JArray children)
+                foreach (JToken c in children)
+                    if (c is JObject child) part.Children.Add(ParsePart(child, depth + 1));
+            return part;
+        }
+
         /// <summary>The inventory's tabs; each block is <c>[state, name]</c>.</summary>
         public static List<CatalogTab> ParseBlockCatalog(JObject o)
         {

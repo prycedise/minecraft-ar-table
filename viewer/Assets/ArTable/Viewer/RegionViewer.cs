@@ -71,6 +71,7 @@ namespace ArTable.Viewer
         private Material _highlightMaterial;
         private BlockHit? _target;
         private PlayerFigures _players;
+        private MobFigures _mobs;
         private readonly HashSet<string> _texturesRequested = new HashSet<string>();
 
         // area: dragging the miniature (in Look mode) and resizing it from the HUD
@@ -295,6 +296,7 @@ namespace ArTable.Viewer
                     Destroy(child.gameObject);
             }
             _players = new PlayerFigures(_content, blockMaterial);
+            _mobs = new MobFigures(_content, blockMaterial, new IconMesher(_session.World));
             HotbarPrefs.Load(Tool.Hotbar);
             _session.Log += message => Debug.Log("[AR Table] " + message);
             _session.RegionReset += OnRegionReset;
@@ -310,6 +312,7 @@ namespace ArTable.Viewer
             ApplyPlacement();
             UpdatePan();
             _players.Update(_session.Players, _session.World.MeshFrame, _session.World.View, Camera.main, Time.deltaTime);
+            _mobs.Update(_session.Mobs, _session.EntityModels, _session.World.Textures, _session.World.MeshFrame, _session.World.View, Time.deltaTime);
             SendPose();
             UpdateEditing();
         }

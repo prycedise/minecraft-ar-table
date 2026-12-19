@@ -61,6 +61,8 @@ public class StreamServer extends WebSocketServer {
 		/** Block states and texture names this viewer already has. Server thread only. */
 		final java.util.Set<String> sentStates = new java.util.HashSet<>();
 		final java.util.Set<String> sentTextures = new java.util.HashSet<>();
+		/** Entity models (look keys) this viewer has. */
+		final java.util.Set<String> sentLooks = new java.util.HashSet<>();
 		/** Latest pose from the viewer and when it arrived ({@link System#nanoTime()}); null until the first one. */
 		volatile Protocol.Pose pose;
 		volatile long poseNanos;
@@ -333,6 +335,11 @@ public class StreamServer extends WebSocketServer {
 		textures = library;
 	}
 
+	/** Where block and item textures come from, or null. */
+	public TextureLibrary textures() {
+		return textures;
+	}
+
 	/** A block_textures message with what this viewer is missing for these states, or null. Server thread. */
 	private String texturesFor(Session session, java.util.Set<String> states) {
 		TextureLibrary library = textures;
@@ -502,6 +509,16 @@ public class StreamServer extends WebSocketServer {
 	 * last time. {@code players} are all candidates in the streamed level. Call on the server thread.
 	 */
 	public void broadcastEntities(List<Protocol.PlayerInfo> players, int margin) {
+		broadcastEntities(players, List.of(), margin, null, Integer.MAX_VALUE);
+	}
+
+	/**
+	 * Sends each viewer the players and other entities within {@code margin} blocks of its area (at most
+	 * {@code maxMobs} of the others), unless that is the same as last time. The models and textures they need
+	 * that the viewer does not have yet go first, from {@code looks} (may be null). Server thread.
+	 */
+	public void broadcastEntities(List<Protocol.PlayerInfo> players, List<Protocol.MobInfo> mobs, int margin,
+			com.mcartable.entities.EntityLooks looks, int maxMobs) {
 		for (WebSocket conn : readyViewers()) {
 			Session s = conn.getAttachment();
 			Region region = regionOf(s);
@@ -511,12 +528,73 @@ public class StreamServer extends WebSocketServer {
 					near.add(p);
 				}
 			}
-			String message = Protocol.entities(near);
+			List<Protocol.MobInfo> nearMobs = new ArrayList<>();
+			for (Protocol.MobInfo m : mobs) {
+				if (nearMobs.size() < maxMobs && region.near(m.x(), m.y(), m.z(), margin)) {
+					nearMobs.add(m);
+				}
+			}
+			nearMobs = sendMobAssets(conn, s, nearMobs, looks);
+			String message = Protocol.entities(near, nearMobs);
 			if (!message.equals(s.lastEntities)) {
 				s.lastEntities = message;
 				conn.send(message);
 			}
 		}
+	}
+
+	/**
+	 * Sends what these entities need that the viewer lacks: block textures for dropped blocks, and models and
+	 * item textures in one {@code entity_models}. Returns the entities, with looks and items dropped where
+	 * nothing could be sent (the viewer then draws a box). Server thread.
+	 */
+	private List<Protocol.MobInfo> sendMobAssets(WebSocket conn, Session s, List<Protocol.MobInfo> mobs,
+			com.mcartable.entities.EntityLooks looks) {
+		java.util.Set<String> states = new java.util.HashSet<>();
+		java.util.Map<String, com.google.gson.JsonObject> models = new java.util.LinkedHashMap<>();
+		java.util.Map<String, byte[]> pngs = new java.util.LinkedHashMap<>();
+		TextureLibrary library = textures;
+		List<Protocol.MobInfo> out = new ArrayList<>(mobs.size());
+		for (Protocol.MobInfo m : mobs) {
+			String look = m.look();
+			if (look != null && !s.sentLooks.contains(look) && !models.containsKey(look)) {
+				com.mcartable.entities.EntityLooks.Encoded encoded = looks == null ? null : looks.model(look);
+				if (encoded == null) {
+					look = null;
+				} else {
+					models.put(look, encoded.model());
+					encoded.textures().forEach((name, png) -> {
+						if (!s.sentTextures.contains(name)) {
+							pngs.put(name, png);
+						}
+					});
+				}
+			}
+			String item = m.item();
+			if (item != null && !s.sentTextures.contains(item) && !pngs.containsKey(item)) {
+				byte[] png = library == null ? null : library.png(item);
+				if (png == null) {
+					item = null;
+				} else {
+					pngs.put(item, png);
+				}
+			}
+			if (m.block() != null) {
+				states.add(m.block());
+			}
+			out.add(look == m.look() && item == m.item() ? m : new Protocol.MobInfo(m.id(), m.type(), m.x(), m.y(), m.z(),
+					m.yaw(), m.headYaw(), m.pitch(), m.width(), m.height(), look, m.scale(), m.block(), item));
+		}
+		String tex = texturesFor(s, states);
+		if (tex != null) {
+			conn.send(tex);
+		}
+		if (!models.isEmpty() || !pngs.isEmpty()) {
+			s.sentLooks.addAll(models.keySet());
+			s.sentTextures.addAll(pngs.keySet());
+			conn.send(Protocol.entityModels(models, pngs));
+		}
+		return out;
 	}
 
 	/**

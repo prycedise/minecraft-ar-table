@@ -19,6 +19,11 @@ namespace ArTable.Core.Net
         public string LastError { get; private set; }
         /// <summary>Other players near the region, from the latest <c>entities</c> message.</summary>
         public IReadOnlyList<PlayerInfo> Players { get; private set; } = new List<PlayerInfo>();
+        /// <summary>Animals, monsters, dropped items and vehicles near the region, from the latest <c>entities</c> message.</summary>
+        public IReadOnlyList<MobInfo> Mobs { get; private set; } = new List<MobInfo>();
+        /// <summary>Entity models by look key; they stay for the whole connection.</summary>
+        public IReadOnlyDictionary<string, EntityModelInfo> EntityModels => _entityModels;
+        private readonly Dictionary<string, EntityModelInfo> _entityModels = new Dictionary<string, EntityModelInfo>();
         /// <summary>The blocks the inventory offers, by tab; empty until the server sends them.</summary>
         public IReadOnlyList<CatalogTab> Catalog { get; private set; } = new List<CatalogTab>();
         public int CatalogVersion { get; private set; }
@@ -57,6 +62,7 @@ namespace ArTable.Core.Net
                             break;
                         }
                         Players = new List<PlayerInfo>(); // the server sends them again after the snapshot
+                        Mobs = new List<MobInfo>();
                         PlayersVersion++;
                         var removed = World.Reset(RegionInfo.Region);
                         RegionReset?.Invoke(RegionInfo, removed);
@@ -83,7 +89,19 @@ namespace ArTable.Core.Net
                         break;
                     case ProtocolCodec.EntitiesType:
                         Players = ProtocolCodec.ParseEntities(msg);
+                        Mobs = ProtocolCodec.ParseMobs(msg);
                         PlayersVersion++;
+                        break;
+                    case ProtocolCodec.EntityModelsType:
+                        var entityModels = ProtocolCodec.ParseEntityModels(msg);
+                        if (entityModels.Textures.Count > 0)
+                        {
+                            var images = new BlockTextures();
+                            foreach (var kv in entityModels.Textures) images.Textures[kv.Key] = kv.Value;
+                            World.Textures.Add(images);
+                        }
+                        foreach (var kv in entityModels.Models) _entityModels[kv.Key] = kv.Value;
+                        Log?.Invoke($"Entity models: {entityModels.Models.Count} models, {entityModels.Textures.Count} images");
                         break;
                     case ProtocolCodec.BlockCatalogType:
                         Catalog = ProtocolCodec.ParseBlockCatalog(msg);

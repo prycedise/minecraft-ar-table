@@ -69,6 +69,13 @@ public final class ArTableConfig {
 	public int playersMargin = 2;
 	/** Game ticks between player updates: 2 is 10 a second. Viewers smooth the movement in between. */
 	public int playersIntervalTicks = 2;
+	/**
+	 * Also send animals, monsters, dropped items, boats and minecarts near the region (with the players, needs
+	 * {@code playersEnabled}). In single player they come with the game's own models and textures.
+	 */
+	public boolean mobsEnabled = true;
+	/** At most this many of those per viewer. */
+	public int maxMobs = 128;
 
 	/**
 	 * Viewers with the password may move and resize their own area from the headset, up to this many blocks

@@ -49,6 +49,13 @@ Players on the table (viewers draw other players as tiny figures with their name
 `playersIntervalTicks` (ticks between updates, default 2 = 10 a second; nothing is sent while nobody moves).
 Spectators and invisible players are left out.
 
+Mobs on the table: animals, monsters, villagers, dropped items, boats and minecarts near the area go with
+the players (`mobsEnabled`, default true; `maxMobs` per viewer, default 128). When the server runs inside the
+game (single player or a LAN world), the mod takes each one's model and texture from the game's own
+renderers, variants included, so they look like the game's in their resting pose (extra layers such as sheep
+wool, armour and saddles are not drawn). A dedicated server has no models, so viewers draw boxes the size
+of each entity instead.
+
 Areas chosen from the headset: viewers with the password can move and resize their own area (each viewer
 separately; the config's region is the default everyone starts with). `maxRegionWidth` (x and z, default
 64) and `maxRegionHeight` (default 64) cap the size shown; viewers may load up to 64 blocks more around it so

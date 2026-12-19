@@ -46,6 +46,9 @@ namespace ArTable.Core.World
         public int BlockCount => _faces.Count;
 
         public string SliceName(int slice) => _names[slice];
+
+        /// <summary>The texture array slice holding a texture, or 0 (white) if it has not arrived.</summary>
+        public int SliceOf(string texture) => texture != null && _slices.TryGetValue(texture, out int slice) ? slice : 0;
         public byte[] Png(int slice) => _pngs[slice];
 
         /// <summary>True if the server has described this state (as a cube or a model).</summary>

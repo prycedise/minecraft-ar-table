@@ -86,6 +86,65 @@ namespace ArTable.Core.Protocol
         public bool Sneaking;
     }
 
+    /// <summary>
+    /// Any other entity near the region (animal, monster, dropped item, vehicle), from an <c>entities</c>
+    /// message. <see cref="Look"/> names an <see cref="EntityModelInfo"/> (null: draw a box of
+    /// <see cref="Width"/> x <see cref="Height"/>). A dropped item has <see cref="Block"/> (a block state) or
+    /// <see cref="Item"/> (a flat texture).
+    /// </summary>
+    public sealed class MobInfo
+    {
+        public string Id;
+        public string Type;
+        public double X, Y, Z;
+        public float Yaw, HeadYaw, Pitch;
+        public float Width, Height;
+        public string Look;
+        public float Scale = 1;
+        public string Block;
+        public string Item;
+    }
+
+    /// <summary>One face of an entity model: its cut-out texture and four corners of x, y, z, u, v (u, v 0-1, v down).</summary>
+    public sealed class EntityFace
+    {
+        public string Texture;
+        public float[] Corners;
+    }
+
+    /// <summary>
+    /// A part of an entity model, in the game's model space (sixteenths of a block, y down, front towards -z):
+    /// pivot and rotation (radians, z then y then x) relative to its parent, its boxes and children.
+    /// </summary>
+    public sealed class EntityPart
+    {
+        public string Name;
+        public float[] Pivot = new float[3];
+        public float[] Rotation = new float[3];
+        public float[] Scale = { 1, 1, 1 };
+        public List<List<EntityFace>> Cubes = new List<List<EntityFace>>();
+        public List<EntityPart> Children = new List<EntityPart>();
+    }
+
+    /// <summary>
+    /// An entity model from <c>entity_models</c>: <see cref="Offset"/> (blocks, before the entity's turn),
+    /// an extra <see cref="Turn"/> (degrees) and a <see cref="Lift"/> (blocks) place it on the entity.
+    /// </summary>
+    public sealed class EntityModelInfo
+    {
+        public string Texture;
+        public float[] Offset = new float[3];
+        public float Turn;
+        public float Lift;
+        public EntityPart Root;
+    }
+
+    public sealed class EntityModels
+    {
+        public readonly Dictionary<string, byte[]> Textures = new Dictionary<string, byte[]>();
+        public readonly Dictionary<string, EntityModelInfo> Models = new Dictionary<string, EntityModelInfo>();
+    }
+
     /// <summary>A block in the inventory: the state placed and its display name ("Oak Stairs").</summary>
     public sealed class CatalogEntry
     {

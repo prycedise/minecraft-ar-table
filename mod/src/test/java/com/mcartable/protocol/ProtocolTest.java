@@ -121,6 +121,33 @@ class ProtocolTest {
 	}
 
 	@Test
+	void mobsAndModelsRoundTrip() throws Exception {
+		Protocol.MobInfo cow = new Protocol.MobInfo("c1", "minecraft:cow", 1.234, 64, -3.5, 90.04f, 120f, -10f,
+				0.9f, 1.4f, "1|minecraft:textures/entity/cow/temperate_cow.png", 0.5f, null, null);
+		Protocol.MobInfo drop = new Protocol.MobInfo("i1", "minecraft:item", 0, 0, 0, 0, 0, 0, 0.25f, 0.25f,
+				null, 1f, null, "minecraft:item/diamond");
+		JsonObject o = Protocol.parse(Protocol.entities(List.of(), List.of(cow, drop)));
+		List<Protocol.MobInfo> mobs = Protocol.parseMobs(o);
+		assertEquals(2, mobs.size());
+		assertEquals(1.23, mobs.get(0).x(), 1e-9);
+		assertEquals(90f, mobs.get(0).yaw(), 1e-4);
+		assertEquals(cow.look(), mobs.get(0).look());
+		assertEquals(0.5f, mobs.get(0).scale(), 1e-6);
+		assertNull(mobs.get(0).item());
+		assertEquals("minecraft:item/diamond", mobs.get(1).item());
+		assertEquals(1f, mobs.get(1).scale());
+		assertTrue(Protocol.parseEntities(o).isEmpty());
+		assertFalse(Protocol.parse(Protocol.entities(List.of())).has("mobs"), "no mobs, no field");
+
+		JsonObject model = new JsonObject();
+		model.addProperty("texture", "t");
+		JsonObject m = Protocol.parse(Protocol.entityModels(java.util.Map.of("k", model), java.util.Map.of("t#0,0,1,1", new byte[] {1, 2})));
+		assertEquals(Protocol.ENTITY_MODELS, m.get("type").getAsString());
+		assertEquals("AQI=", m.getAsJsonObject("textures").get("t#0,0,1,1").getAsString());
+		assertEquals("t", m.getAsJsonObject("models").getAsJsonObject("k").get("texture").getAsString());
+	}
+
+	@Test
 	void areaMessagesRoundTrip() throws Exception {
 		Region area = new Region(-40, 60, 100, 48, 32, 64);
 		assertEquals(area, Protocol.parseRegionRequest(Protocol.parse(Protocol.regionRequest(area))));

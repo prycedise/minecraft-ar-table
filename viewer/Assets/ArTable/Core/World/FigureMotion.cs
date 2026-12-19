@@ -32,8 +32,16 @@ namespace ArTable.Core.World
         private bool _placed;
 
         /// <summary>Moves towards <paramref name="target"/> over <paramref name="dt"/> seconds.</summary>
-        public void Step(PlayerInfo target, double dt)
+        public void Step(PlayerInfo target, double dt) =>
+            Step(target.X, target.Y, target.Z, target.Yaw, target.HeadYaw, target.Pitch, target.Sneaking, dt);
+
+        /// <summary>Moves towards another entity's latest position and angles over <paramref name="dt"/> seconds.</summary>
+        public void Step(MobInfo target, double dt) =>
+            Step(target.X, target.Y, target.Z, target.Yaw, target.HeadYaw, target.Pitch, false, dt);
+
+        private void Step(double tx, double ty, double tz, float yaw, float headYaw, float pitch, bool sneaking, double dt)
         {
+            var target = (X: tx, Y: ty, Z: tz, Yaw: yaw, HeadYaw: headYaw, Pitch: pitch, Sneaking: sneaking);
             double dx = target.X - X, dy = target.Y - Y, dz = target.Z - Z;
             if (!_placed || dx * dx + dy * dy + dz * dz > SnapDistance * SnapDistance)
             {

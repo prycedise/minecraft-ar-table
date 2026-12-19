@@ -166,8 +166,81 @@ public final class RegionStreamer implements RegionSource {
 		}
 		if (config.playersEnabled && ++ticksSincePlayers >= Math.max(1, config.playersIntervalTicks)) {
 			ticksSincePlayers = 0;
-			streamServer.broadcastEntities(visiblePlayers(), Math.max(0, config.playersMargin));
+			streamServer.broadcastEntities(visiblePlayers(), config.mobsEnabled ? visibleMobs() : List.of(),
+					Math.max(0, config.playersMargin), looks, Math.max(0, config.maxMobs));
 		}
+	}
+
+	/** Models from the game's renderers where the client code is there (single player); null on a dedicated server. */
+	private final com.mcartable.entities.EntityLooks looks = createLooks();
+
+	private static com.mcartable.entities.EntityLooks createLooks() {
+		if (net.fabricmc.loader.api.FabricLoader.getInstance().getEnvironmentType() != net.fabricmc.api.EnvType.CLIENT) {
+			return null;
+		}
+		try {
+			// by name, so a dedicated server never loads client classes
+			return (com.mcartable.entities.EntityLooks) Class.forName("com.mcartable.entities.client.ClientEntityLooks")
+					.getDeclaredConstructor().newInstance();
+		} catch (ReflectiveOperationException | LinkageError e) {
+			ArTableMod.LOGGER.warn("Entity models are not available; viewers draw boxes instead", e);
+			return null;
+		}
+	}
+
+	/** Animals, monsters, dropped items, boats and minecarts near any watched area. Server thread. */
+	private List<Protocol.MobInfo> visibleMobs() {
+		List<Region> regions = watched;
+		List<Protocol.MobInfo> out = new ArrayList<>();
+		java.util.Set<java.util.UUID> alive = new java.util.HashSet<>();
+		int margin = Math.max(0, config.playersMargin);
+		java.util.Set<Entity> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		for (Region r : regions) {
+			net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(r.originX() - margin, r.originY() - margin,
+					r.originZ() - margin, r.originX() + r.sizeX() + margin, r.originY() + r.sizeY() + margin, r.originZ() + r.sizeZ() + margin);
+			for (Entity e : level.getEntities((Entity) null, box, RegionStreamer::shownAsMob)) {
+				if (!seen.add(e)) {
+					continue;
+				}
+				alive.add(e.getUUID());
+				out.add(mobInfo(e));
+			}
+		}
+		if (looks != null) {
+			looks.retain(alive);
+		}
+		return out;
+	}
+
+	private static boolean shownAsMob(Entity e) {
+		if (e instanceof net.minecraft.world.entity.player.Player || e.isRemoved() || e.isInvisible()) {
+			return false;
+		}
+		return e instanceof net.minecraft.world.entity.LivingEntity || e instanceof net.minecraft.world.entity.item.ItemEntity
+				|| e instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat
+				|| e instanceof net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
+	}
+
+	private Protocol.MobInfo mobInfo(Entity e) {
+		String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
+		float yaw = e.getYRot(), headYaw = e.getYHeadRot();
+		if (e instanceof net.minecraft.world.entity.LivingEntity living) {
+			yaw = living.yBodyRot;
+		}
+		String block = null, item = null;
+		if (e instanceof net.minecraft.world.entity.item.ItemEntity drop) {
+			ItemStack stack = drop.getItem();
+			if (stack.getItem() instanceof BlockItem bi) {
+				block = BlockStateParser.serialize(bi.getBlock().defaultBlockState());
+			} else {
+				com.mcartable.textures.TextureLibrary library = streamServer.textures();
+				item = library == null ? null : library.itemTexture(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+			}
+		}
+		com.mcartable.entities.EntityLooks.Look look = looks == null || e instanceof net.minecraft.world.entity.item.ItemEntity
+				? null : looks.lookOf(e);
+		return new Protocol.MobInfo(e.getUUID().toString(), type, e.getX(), e.getY(), e.getZ(), yaw, headYaw, e.getXRot(),
+				e.getBbWidth(), e.getBbHeight(), look == null ? null : look.key(), look == null ? 1f : look.scale(), block, item);
 	}
 
 	/** Players (not spectators or invisible ones) in the streamed level near any area a viewer watches. */
