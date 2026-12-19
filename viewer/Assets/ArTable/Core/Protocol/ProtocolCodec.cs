@@ -24,7 +24,11 @@ namespace ArTable.Core.Protocol
 
         // ---- encoding (viewer to server) ----
 
-        public static string ClientHello(string client)
+        public const string Break = "break";
+        public const string Place = "place";
+
+        /// <summary><paramref name="token"/> is the viewer password; left out when empty (watch only).</summary>
+        public static string ClientHello(string client, string token = null)
         {
             var o = new JObject
             {
@@ -32,6 +36,17 @@ namespace ArTable.Core.Protocol
                 ["protocol"] = Version,
                 ["client"] = client,
             };
+            if (!string.IsNullOrEmpty(token)) o["token"] = token;
+            return o.ToString(Formatting.None);
+        }
+
+        /// <summary>Break the block at (x, y, z), or place <paramref name="state"/> there. World coordinates.</summary>
+        public static string EditMessage(string action, int x, int y, int z, string state = null)
+        {
+            if (action != Break && action != Place) throw new ArgumentException("action must be break or place", nameof(action));
+            if (action == Place && string.IsNullOrEmpty(state)) throw new ArgumentException("place needs a block state", nameof(state));
+            var o = new JObject { ["type"] = Edit, ["action"] = action, ["x"] = x, ["y"] = y, ["z"] = z };
+            if (action == Place) o["state"] = state;
             return o.ToString(Formatting.None);
         }
 

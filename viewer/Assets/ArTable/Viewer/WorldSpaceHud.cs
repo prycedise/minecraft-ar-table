@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ArTable.Core.Net;
 using ArTable.Core.Protocol;
+using ArTable.Core.World;
 using ArTable.Viewer.Platform;
 using UnityEngine;
 
@@ -16,6 +17,7 @@ namespace ArTable.Viewer
     public sealed class WorldSpaceHud : MonoBehaviour
     {
         private const string UrlPrefKey = "artable.serverUrl";
+        private const string TokenPrefKey = "artable.viewerToken";
         private const float Width = 0.24f;          // metres
         private const float LineHeight = 0.0088f; // TextMesh line at fontSize 48, characterSize 0.0016
         private const float ButtonHeight = 0.026f;
@@ -36,6 +38,7 @@ namespace ArTable.Viewer
         private Button _hovered;
         private bool _editing;     // the number pad is showing
         private string _draft = "";
+        private bool _editingPassword; // the pad is filling in the password, not the address
 
         private sealed class Button
         {
@@ -56,6 +59,7 @@ namespace ArTable.Viewer
             if (viewer == null) viewer = FindAnyObjectByType<RegionViewer>();
             string saved = PlayerPrefs.GetString(UrlPrefKey, "");
             if (!string.IsNullOrEmpty(saved) && viewer != null) viewer.ServerUrl = saved;
+            if (viewer != null) viewer.Token = PlayerPrefs.GetString(TokenPrefKey, "");
             Build();
         }
 
@@ -114,7 +118,10 @@ namespace ArTable.Viewer
             _text.transform.localPosition = new Vector3(-Width / 2 + 0.008f, 0f, -0.001f);
 
             AddButton("action", "", () => (viewer.Platform as IPlatformHud)?.OnAction());
-            AddButton("server", "Server address...", StartEditing);
+            AddButton("tool", "Tool", () => viewer.Tool.NextMode(), columns: 2);
+            AddButton("block", "Block", () => viewer.Tool.NextBlock(), columns: 2);
+            AddButton("server", "Server address...", StartEditing, columns: 2);
+            AddButton("password", "Password...", StartPassword, columns: 2);
 
             foreach (string key in new[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0" })
                 AddButton("key" + key, key, () => Type(key), pad: true, columns: 3);
@@ -129,6 +136,14 @@ namespace ArTable.Viewer
         private void StartEditing()
         {
             _draft = ServerAddress.Shorten(viewer.ServerUrl);
+            _editingPassword = false;
+            _editing = true;
+        }
+
+        private void StartPassword()
+        {
+            _draft = viewer.Token;
+            _editingPassword = true;
             _editing = true;
         }
 
@@ -139,6 +154,14 @@ namespace ArTable.Viewer
 
         private void Connect()
         {
+            if (_editingPassword)
+            {
+                viewer.Token = _draft; // reconnects with the new password
+                PlayerPrefs.SetString(TokenPrefKey, viewer.Token);
+                PlayerPrefs.Save();
+                _editing = false;
+                return;
+            }
             string url = ServerAddress.Normalise(_draft);
             if (url.Length == 0) return;
             viewer.ServerUrl = url;
@@ -189,8 +212,10 @@ namespace ArTable.Viewer
         private void OpenKeyboard()
         {
             if (_keyboard != null && _keyboard.active) return;
-            _keyboard = TouchScreenKeyboard.Open(_draft, TouchScreenKeyboardType.URL, false, false, false, false,
-                "Minecraft PC address, e.g. 192.168.0.22");
+            _keyboard = _editingPassword
+                ? TouchScreenKeyboard.Open(_draft, TouchScreenKeyboardType.Default, false, false, false, false, "Viewer password (viewerToken)")
+                : TouchScreenKeyboard.Open(_draft, TouchScreenKeyboardType.URL, false, false, false, false,
+                    "Minecraft PC address, e.g. 192.168.0.22");
         }
 
         private void LateUpdate()
@@ -242,15 +267,23 @@ namespace ArTable.Viewer
             if (_editing)
             {
                 lines.Add("");
-                lines.Add("Minecraft PC address:");
+                lines.Add(_editingPassword ? "Viewer password (viewerToken in config/artable.json):" : "Minecraft PC address:");
                 lines.Add("> " + _draft + (Time.unscaledTime % 1f < 0.5f ? "_" : " "));
-                lines.Add("Port " + ServerAddress.DefaultPort + " is added unless you type one.");
+                lines.Add(_editingPassword
+                    ? "Empty: watch only. Use Keyboard for letters."
+                    : "Port " + ServerAddress.DefaultPort + " is added unless you type one.");
             }
             else if (region != null)
             {
                 lines.Add($"Region {region.Region}  {session.SectionsReceived}/{region.SectionCount} sections");
                 if (viewer.LastPose is DevicePose pose)
                     lines.Add($"You (head) at {pose.X:0} {pose.Y:0} {pose.Z:0}, {pose.HeadSize:0.#} blocks");
+                string target = viewer.Target is BlockHit hit
+                    ? $"{EditTool.Label(session.World.GetState(hit.X, hit.Y, hit.Z))} at {hit.X} {hit.Y} {hit.Z}"
+                    : "nothing";
+                lines.Add(viewer.Token.Length == 0
+                    ? $"Pointing at {target}. No password: watch only."
+                    : $"Pointing at {target}.");
             }
             if (session.LastError != null) lines.Add("Error: " + Shorten(session.LastError, 60));
             if (!_editing && platformHud?.Hint != null)
@@ -273,11 +306,19 @@ namespace ArTable.Viewer
             int column = 0;
             foreach (Button b in _buttons)
             {
-                string label = b.Id == "action" ? platformHud?.ActionLabel : b.Label.text;
+                string label = b.Id switch
+                {
+                    "action" => platformHud?.ActionLabel,
+                    "tool" => "Tool: " + viewer.Tool.Mode,
+                    "block" => viewer.Tool.Mode == EditTool.ToolMode.Place ? "Block: " + viewer.Tool.BlockLabel : null,
+                    "colon" => _editingPassword ? null : ": port",
+                    "connect" => _editingPassword ? "Save" : "Connect",
+                    _ => b.Label.text,
+                };
                 bool visible = b.Pad == _editing && !string.IsNullOrEmpty(label);
                 b.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
-                if (b.Id == "action") b.Label.text = label;
+                b.Label.text = label;
                 // buttons fill rows left to right; a button with a different column count starts a new row
                 if (column > 0 && (column >= b.Columns || b.Columns != _lastColumns))
                 {

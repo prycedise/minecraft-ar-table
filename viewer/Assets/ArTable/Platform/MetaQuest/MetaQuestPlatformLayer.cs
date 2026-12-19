@@ -19,7 +19,7 @@ namespace ArTable.Platform.MetaQuest
     /// touch the table and pinch, if Space Setup has no table). Pinch with both hands and pull apart or
     /// together to resize, twist to turn. With controllers the thumbstick also turns and resizes, B places again.
     /// </summary>
-    public sealed class MetaQuestPlatformLayer : MonoBehaviour, IPlatformLayer, IPlatformHud
+    public sealed class MetaQuestPlatformLayer : MonoBehaviour, IPlatformLayer, IPlatformHud, IPointerSource
     {
         private const string ScenePermission = "com.oculus.permission.USE_SCENE";
 
@@ -52,6 +52,9 @@ namespace ArTable.Platform.MetaQuest
         private bool _haveScenePermission;
         private bool _selectRequested;
         private Ray _selectRay;
+        private bool _pointerFree;  // the laser is aiming at the world, not the HUD
+        private Ray _pointerRay;
+        private bool _pressArmed;   // the right pinch started on the world; it selects when released
 
         public string DisplayName => "Quest";
 
@@ -67,6 +70,12 @@ namespace ArTable.Platform.MetaQuest
             }
             pose = new Pose(_anchor.transform.position, Quaternion.Euler(0f, _yaw, 0f));
             return true;
+        }
+
+        public bool TryGetPointerRay(out Ray ray)
+        {
+            ray = _pointerRay;
+            return _pointerFree;
         }
 
         public bool TryGetSelectRay(out Ray ray)
@@ -101,7 +110,9 @@ namespace ArTable.Platform.MetaQuest
             else SetPlacing(true);
         }
 
-        public string Controls => "Pinch (or trigger): place. Pinch with both hands: pull apart to grow, twist to turn.";
+        public string Controls => _placing
+            ? "Pinch (or trigger): place the miniature."
+            : "Pinch and let go: use the tool on a block. Pinch with both hands: pull apart to grow, twist to turn.";
 
         // ---- behaviour ----
 
@@ -189,15 +200,19 @@ namespace ArTable.Platform.MetaQuest
             float laserEnd = laserLength;
             bool showReticle = false;
             Vector3 reticlePoint = default;
+            _pointerFree = false;
+            _pointerRay = ray;
 
             if (HandleTwoHands())
             {
                 pressed = false;
+                _pressArmed = false; // a two-hand resize is not a select
             }
             else if (hud != null && hud.Point(ray, pressed, out float hudDistance))
             {
                 laserEnd = hudDistance;
                 pressed = false; // the HUD used it
+                _pressArmed = false;
             }
             else if (_placing)
             {
@@ -212,8 +227,12 @@ namespace ArTable.Platform.MetaQuest
             }
             else
             {
-                if (pressed)
+                // select on release, so starting a two-hand gesture with the right hand does not edit a block
+                _pointerFree = _anchor != null;
+                if (pressed) _pressArmed = true;
+                if (_pressArmed && _trigger.WasReleasedThisFrame())
                 {
+                    _pressArmed = false;
                     _selectRequested = true;
                     _selectRay = ray;
                 }

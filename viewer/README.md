@@ -38,6 +38,7 @@ Hands or controllers both work (OpenXR Hand Interaction Profile and Oculus Touch
 hand tracking must be on in the headset settings. A pinch while pointing is the trigger.
 - Right hand points (laser). Pinch: place the miniature, or press a panel button.
 - Pinch with both hands: pull apart or together to resize, twist the pair to turn the miniature.
+- Editing: **Password...** on the panel takes `viewerToken` from the mod's `config/artable.json` (number pad, or Keyboard for letters). **Tool** cycles Look, Break and Place; **Block** picks what Place puts down. Point at the miniature: the outlined cube is the block that will break (red) or where the new one goes (green). Pinch and let go to do it.
 - **Move miniature** on the panel places it again.
 - Controllers also: right thumbstick left/right turns, up/down resizes, **B** places again.
 

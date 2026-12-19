@@ -22,7 +22,7 @@ namespace ArTable.Core.Net
         public event Action<RegionInfo, List<SectionPos>> RegionReset;
         public event Action<string> Log;
 
-        public static string HelloMessage(string clientName) => ProtocolCodec.ClientHello(clientName);
+        public static string HelloMessage(string clientName, string token = null) => ProtocolCodec.ClientHello(clientName, token);
 
         /// <summary>Handles one text frame. Returns false if the message was rejected.</summary>
         public bool Handle(string text)

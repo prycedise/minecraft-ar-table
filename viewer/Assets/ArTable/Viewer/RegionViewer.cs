@@ -38,6 +38,10 @@ namespace ArTable.Viewer
         [Tooltip("Real head width in metres; sent as a head size in blocks at the current table scale.")]
         [SerializeField] private float headWidthMetres = 0.2f;
 
+        [Header("Editing")]
+        [Tooltip("How far the pointer reaches into the miniature, in metres.")]
+        [SerializeField] private float editReachMetres = 3f;
+
         [Header("Platform")]
         [Tooltip("A component implementing IPlatformLayer. Uses one on this GameObject if empty.")]
         [SerializeField] private MonoBehaviour platformLayer;
@@ -59,6 +63,10 @@ namespace ArTable.Viewer
         private int _triangles;
         private float _nextPoseTime;
         private Task _poseSend = Task.CompletedTask;
+        private string _token = "";
+        private Transform _highlight;
+        private Material _highlightMaterial;
+        private BlockHit? _target;
 
         public ViewerSession Session => _session;
         public Transform Content => _content;
@@ -79,6 +87,27 @@ namespace ArTable.Viewer
                 value = value?.Trim();
                 if (string.IsNullOrEmpty(value) || value == serverUrl) return;
                 serverUrl = value;
+                _connection?.Dispose();
+                _connection = null;
+                _nextConnectTime = 0f;
+            }
+        }
+
+        /// <summary>The block-editing tool the HUD controls.</summary>
+        public EditTool Tool { get; } = new EditTool();
+
+        /// <summary>The block the pointer is on, if any.</summary>
+        public BlockHit? Target => _target;
+
+        /// <summary>Viewer password sent in the hello (viewerToken in the mod's config). Changing it reconnects.</summary>
+        public string Token
+        {
+            get => _token;
+            set
+            {
+                value = value?.Trim() ?? "";
+                if (value == _token) return;
+                _token = value;
                 _connection?.Dispose();
                 _connection = null;
                 _nextConnectTime = 0f;
@@ -167,6 +196,88 @@ namespace ArTable.Viewer
             RebuildDirtySections();
             ApplyPlacement();
             SendPose();
+            UpdateEditing();
+        }
+
+        /// <summary>
+        /// Highlights the block under the pointer and sends a break or place when the platform reports a select.
+        /// Red: will be broken. Green: a block goes on that face. White: just looking.
+        /// </summary>
+        private void UpdateEditing()
+        {
+            _target = null;
+            bool live = _session.SnapshotComplete && _content.gameObject.activeSelf;
+            bool selected = _platform.TryGetSelectRay(out Ray selectRay); // always consume it
+            Ray ray = selectRay;
+            bool aiming = live && (selected || (_platform is IPointerSource pointer && pointer.TryGetPointerRay(out ray)));
+            if (aiming && CastBlock(ray, out BlockHit hit)) _target = hit;
+            ShowHighlight();
+
+            if (!selected || _target == null || Tool.Mode == EditTool.ToolMode.Look ||
+                _connection == null || _connection.State != ConnectionState.Open)
+                return;
+            BlockHit t = _target.Value;
+            string message;
+            if (Tool.Mode == EditTool.ToolMode.Break)
+            {
+                message = ProtocolCodec.EditMessage(ProtocolCodec.Break, t.X, t.Y, t.Z);
+            }
+            else
+            {
+                var (x, y, z) = t.Adjacent;
+                if (!_session.RegionInfo.Region.Contains(x, y, z)) return;
+                message = ProtocolCodec.EditMessage(ProtocolCodec.Place, x, y, z, Tool.Block);
+            }
+            _ = _connection.SendAsync(message);
+        }
+
+        /// <summary>Casts a Unity world-space ray into the region's blocks.</summary>
+        private bool CastBlock(Ray ray, out BlockHit hit)
+        {
+            // Content's local space is the mesher's block space; two points keep the scale in the direction
+            Vector3 m0 = _content.InverseTransformPoint(ray.origin);
+            Vector3 d = _content.InverseTransformPoint(ray.origin + ray.direction) - m0;
+            Region r = _session.RegionInfo.Region;
+            // mesh -> world: z is negated (see GreedyMesher)
+            return BlockRaycast.Cast(_session.World, r.OriginX + m0.x, r.OriginY + m0.y, r.OriginZ - m0.z,
+                d.x, d.y, -d.z, editReachMetres * d.magnitude, out hit);
+        }
+
+        private void ShowHighlight()
+        {
+            if (_target == null)
+            {
+                if (_highlight != null) _highlight.gameObject.SetActive(false);
+                return;
+            }
+            if (_highlight == null)
+            {
+                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cube.name = "Block highlight";
+                Destroy(cube.GetComponent<Collider>());
+                Shader shader = Shader.Find("ArTable/PlaneOverlay") ?? Shader.Find("ArTable/VertexColor");
+                _highlightMaterial = new Material(shader) { name = "Block highlight" };
+                var cubeRenderer = cube.GetComponent<MeshRenderer>();
+                cubeRenderer.sharedMaterial = _highlightMaterial;
+                cubeRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _highlight = cube.transform;
+                _highlight.SetParent(_content, false);
+            }
+            BlockHit t = _target.Value;
+            Region r = _session.RegionInfo.Region;
+            int bx = t.X, by = t.Y, bz = t.Z;
+            Color color = new Color(1f, 1f, 1f, 0.25f);
+            if (Tool.Mode == EditTool.ToolMode.Break) color = new Color(1f, 0.2f, 0.2f, 0.45f);
+            else if (Tool.Mode == EditTool.ToolMode.Place)
+            {
+                (bx, by, bz) = t.Adjacent;
+                color = new Color(0.3f, 1f, 0.4f, 0.45f);
+            }
+            _highlight.gameObject.SetActive(true);
+            // block (x, y, z) spans mesh x-ox..+1, y-oy..+1, -(z-oz)-1..-(z-oz)
+            _highlight.localPosition = new Vector3(bx - r.OriginX + 0.5f, by - r.OriginY + 0.5f, -(bz - r.OriginZ) - 0.5f);
+            _highlight.localScale = Vector3.one * 1.04f;
+            _highlightMaterial.SetColor("_Color", color);
         }
 
         /// <summary>
@@ -228,7 +339,7 @@ namespace ArTable.Viewer
                 return;
             }
             _connection = new WebSocketConnection(uri);
-            _ = _connection.ConnectAsync(ViewerSession.HelloMessage("unity-" + _platform.DisplayName.ToLowerInvariant()),
+            _ = _connection.ConnectAsync(ViewerSession.HelloMessage("unity-" + _platform.DisplayName.ToLowerInvariant(), _token),
                 TimeSpan.FromSeconds(5));
         }
 
