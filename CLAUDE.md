@@ -64,7 +64,7 @@ The server validates edits: right password, inside the region, chunk loaded, not
 7. Multiplayer polish: other players shown on the table, performance tuning.
 
 ## Future goals
-1. **Block orientation when placing from the headset:** stairs, logs, furnaces and so on should face sensibly instead of their default state, e.g. from the user's look direction and the clicked face (like the game's placement), or an explicit rotate choice in the menu. Likely the server works it out from the hit face and look direction.
+1. ~~**Block orientation when placing from the headset.**~~ Done: place edits carry the clicked face, hit point and pointing direction, and the server places with `BlockItem.place` through `ViewerPlaceContext`. A manual rotate option could still be added if wanted.
 2. **Mobs, not just players:** extend `entities` with other entity types near the region (type id, position, rotation) and draw simple figures or boxes per type.
 3. **Real player model and skin:** use each player's actual skin (the mod can read the profile's texture URL and fetch the PNG, or send it to the viewer) on a proper player model with the game's UV layout, instead of coloured boxes.
 4. **Changing the viewed area from the headset:** pan the region around, resize it (e.g. 32x32 up to 64x64) and possibly set a custom scale, from the wrist menu. Needs a viewer-to-server message to move or resize the region (password-protected) and attention to performance with more sections.
