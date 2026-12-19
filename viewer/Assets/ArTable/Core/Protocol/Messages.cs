@@ -16,6 +16,21 @@ namespace ArTable.Core.Protocol
         public Region Region;
         public string PaletteVersion;
         public int SectionCount;
+        /// <summary>Set when this viewer may move and resize its area (it sent the password); null otherwise.</summary>
+        public AreaInfo Area;
+        /// <summary>
+        /// The loaded region moved but what the viewer has stays: only the sections that changed follow
+        /// (answer to a region_request with keep).
+        /// </summary>
+        public bool Keep;
+    }
+
+    public sealed class AreaInfo
+    {
+        /// <summary>True if this is the viewer's own area rather than the server's default one.</summary>
+        public bool Own;
+        public int MaxWidth;
+        public int MaxHeight;
     }
 
     public readonly struct BlockChange

@@ -70,6 +70,14 @@ public final class ArTableConfig {
 	/** Game ticks between player updates: 2 is 10 a second. Viewers smooth the movement in between. */
 	public int playersIntervalTicks = 2;
 
+	/**
+	 * Viewers with the password may move and resize their own area from the headset, up to this many blocks
+	 * wide (x and z) and tall. Their areas' chunks stay loaded while they watch. Bigger areas cost the
+	 * headset more to draw.
+	 */
+	public int maxRegionWidth = 64;
+	public int maxRegionHeight = 64;
+
 	public Region region() {
 		return new Region(originX, originY, originZ, sizeX, sizeY, sizeZ);
 	}

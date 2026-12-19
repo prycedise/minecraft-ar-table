@@ -62,11 +62,11 @@ public final class HeadManager {
 	}
 
 	/** Moves, adds and removes heads to match the viewers' latest poses. Call once per tick. */
-	public void tick(ServerLevel level, Region region, List<StreamServer.ViewerPose> poses) {
+	public void tick(ServerLevel level, List<StreamServer.ViewerPose> poses) {
 		Set<Integer> shown = new HashSet<>();
 		for (StreamServer.ViewerPose vp : poses) {
 			Protocol.Pose pose = vp.pose();
-			if (!policy.accepts(region, pose, vp.ageMillis())
+			if (!policy.accepts(vp.region(), pose, vp.ageMillis())
 					|| !level.isLoaded(BlockPos.containing(pose.x(), pose.y(), pose.z()))) {
 				continue;
 			}

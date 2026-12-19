@@ -42,8 +42,17 @@ public final class Protocol {
 
 	private Protocol() {}
 
-	/** {@code token} is the viewer password; empty when the viewer sent none (it can then only watch). */
-	public record ClientHello(int protocol, String client, String token) {}
+	/**
+	 * {@code token} is the viewer password; empty when the viewer sent none (it can then only watch).
+	 * {@code region} (may be null) is the area the viewer would like to start with, e.g. where it was last time.
+	 */
+	public record ClientHello(int protocol, String client, String token, Region region) {
+		public ClientHello(int protocol, String client, String token) {
+			this(protocol, client, token, null);
+		}
+	}
+
+	public static final String REGION_REQUEST = "region_request";
 
 	public static final String BREAK = "break";
 	public static final String PLACE = "place";
@@ -76,7 +85,21 @@ public final class Protocol {
 
 	public record ServerHello(int protocol, String server, String minecraft) {}
 
-	public record RegionInfo(String dimension, Region region, String paletteVersion, int sectionCount) {}
+	/**
+	 * {@code area} (null for viewers that may not move their area) says whether this is the viewer's own
+	 * area rather than the server's default, and how big it may be made.
+	 */
+	public record RegionInfo(String dimension, Region region, String paletteVersion, int sectionCount, Area area, boolean keep) {
+		public RegionInfo(String dimension, Region region, String paletteVersion, int sectionCount) {
+			this(dimension, region, paletteVersion, sectionCount, null, false);
+		}
+
+		public RegionInfo(String dimension, Region region, String paletteVersion, int sectionCount, Area area) {
+			this(dimension, region, paletteVersion, sectionCount, area, false);
+		}
+	}
+
+	public record Area(boolean own, int maxWidth, int maxHeight) {}
 
 	public record BlockChange(int x, int y, int z, String state) {}
 
@@ -101,13 +124,48 @@ public final class Protocol {
 	}
 
 	public static String clientHello(String client, String token) {
+		return clientHello(client, token, null);
+	}
+
+	public static String clientHello(String client, String token, Region region) {
 		JsonObject o = message(HELLO);
 		o.addProperty("protocol", VERSION);
 		o.addProperty("client", client);
 		if (token != null && !token.isEmpty()) {
 			o.addProperty("token", token);
 		}
+		if (region != null) {
+			o.add("region", regionObject(region));
+		}
 		return GSON.toJson(o);
+	}
+
+	/** Asks to view another area: {@code null} goes back to the server's default area. */
+	public static String regionRequest(Region region) {
+		return regionRequest(region, false);
+	}
+
+	/** {@code keep}: send only what differs from the viewer's current area. */
+	public static String regionRequest(Region region, boolean keep) {
+		JsonObject o = message(REGION_REQUEST);
+		if (keep) {
+			o.addProperty("keep", true);
+		}
+		if (region == null) {
+			o.addProperty("reset", true);
+		} else {
+			JsonObject r = regionObject(region);
+			o.add("origin", r.get("origin"));
+			o.add("size", r.get("size"));
+		}
+		return GSON.toJson(o);
+	}
+
+	private static JsonObject regionObject(Region r) {
+		JsonObject o = new JsonObject();
+		o.add("origin", vec(r.originX(), r.originY(), r.originZ()));
+		o.add("size", vec(r.sizeX(), r.sizeY(), r.sizeZ()));
+		return o;
 	}
 
 	public static String edit(Edit e) {
@@ -151,6 +209,16 @@ public final class Protocol {
 		o.add("size", vec(r.sizeX(), r.sizeY(), r.sizeZ()));
 		o.addProperty("paletteVersion", info.paletteVersion());
 		o.addProperty("sectionCount", info.sectionCount());
+		if (info.area() != null) {
+			JsonObject a = new JsonObject();
+			a.addProperty("own", info.area().own());
+			a.addProperty("maxWidth", info.area().maxWidth());
+			a.addProperty("maxHeight", info.area().maxHeight());
+			o.add("area", a);
+		}
+		if (info.keep()) {
+			o.addProperty("keep", true);
+		}
 		return GSON.toJson(o);
 	}
 
@@ -328,8 +396,52 @@ public final class Protocol {
 
 	public static ClientHello parseClientHello(JsonObject o) throws ProtocolException {
 		expectType(o, HELLO);
+		Region region = null;
+		if (o.has("region")) {
+			JsonElement r = o.get("region");
+			if (!r.isJsonObject()) {
+				throw new ProtocolException("'region' must be an object");
+			}
+			region = parseRegion(r.getAsJsonObject());
+		}
 		return new ClientHello(integer(o, "protocol"), o.has("client") ? string(o, "client") : "unknown",
-				o.has("token") ? string(o, "token") : "");
+				o.has("token") ? string(o, "token") : "", region);
+	}
+
+	/**
+	 * The area a viewer asks for, or null for "back to the server's default". The server still checks
+	 * it against its limits.
+	 */
+	public static Region parseRegionRequest(JsonObject o) throws ProtocolException {
+		expectType(o, REGION_REQUEST);
+		if (flag(o, "reset")) {
+			return null;
+		}
+		return parseRegion(o);
+	}
+
+	/**
+	 * True if a region_request asks to keep what the viewer already has: the server then sends only the
+	 * sections that differ (the viewer pans inside a buffer and fetches more at its edge).
+	 */
+	public static boolean regionRequestKeeps(JsonObject o) {
+		return flag(o, "keep");
+	}
+
+	private static boolean flag(JsonObject o, String key) {
+		JsonElement e = o.get(key);
+		return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && e.getAsBoolean();
+	}
+
+	/** {@code origin} and {@code size} objects into a region; sizes must be positive. */
+	private static Region parseRegion(JsonObject o) throws ProtocolException {
+		int[] origin = vec(o, "origin");
+		int[] size = vec(o, "size");
+		try {
+			return new Region(origin[0], origin[1], origin[2], size[0], size[1], size[2]);
+		} catch (IllegalArgumentException e) {
+			throw new ProtocolException(e.getMessage(), e);
+		}
 	}
 
 	public static ServerHello parseServerHello(JsonObject o) throws ProtocolException {
@@ -339,15 +451,13 @@ public final class Protocol {
 
 	public static RegionInfo parseRegionInfo(JsonObject o) throws ProtocolException {
 		expectType(o, REGION_INFO);
-		int[] origin = vec(o, "origin");
-		int[] size = vec(o, "size");
-		Region region;
-		try {
-			region = new Region(origin[0], origin[1], origin[2], size[0], size[1], size[2]);
-		} catch (IllegalArgumentException e) {
-			throw new ProtocolException(e.getMessage(), e);
+		Area area = null;
+		if (o.has("area") && o.get("area").isJsonObject()) {
+			JsonObject a = o.getAsJsonObject("area");
+			area = new Area(a.has("own") && a.get("own").getAsBoolean(), integer(a, "maxWidth"), integer(a, "maxHeight"));
 		}
-		return new RegionInfo(string(o, "dimension"), region, string(o, "paletteVersion"), integer(o, "sectionCount"));
+		return new RegionInfo(string(o, "dimension"), parseRegion(o), string(o, "paletteVersion"),
+				integer(o, "sectionCount"), area, flag(o, "keep"));
 	}
 
 	public static SectionSnapshot parseSectionSnapshot(JsonObject o) throws ProtocolException {

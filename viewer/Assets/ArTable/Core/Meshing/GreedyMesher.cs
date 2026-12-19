@@ -37,8 +37,8 @@ namespace ArTable.Core.Meshing
         public void Build(WorldStore world, SectionPos section, MeshBuffers output)
         {
             output.Clear();
-            if (!world.Region.HasValue) return;
-            Region region = world.Region.Value;
+            if (!world.Region.HasValue || !world.ViewTouches(section)) return; // out of view: nothing to draw
+            Region region = world.MeshFrame; // mesh coordinates are relative to the mesh origin
             BlockRegistry registry = world.Registry;
             BlockTextureStore textures = world.Textures;
             int bx = section.X * S, by = section.Y * S, bz = section.Z * S;

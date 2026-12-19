@@ -49,10 +49,15 @@ namespace ArTable.Viewer
         private string _draft = "";
         private bool _editingPassword; // the pad is filling in the password, not the address
 
+        private enum Page { Main, Pad, Area }
+
+        private bool _areaOpen;    // the area page is showing
+        private Page CurrentPage => _editing ? Page.Pad : _areaOpen ? Page.Area : Page.Main;
+
         private sealed class Button
         {
             public string Id;
-            public bool Pad;     // part of the number pad
+            public Page Page;    // which page of the panel it is on
             public int Columns;  // buttons sharing its row
             public Transform Root;
             public BoxCollider Collider;
@@ -148,19 +153,33 @@ namespace ArTable.Viewer
             AddButton("action", "", () => (viewer.Platform as IPlatformHud)?.OnAction());
             AddButton("tool", "Tool", () => viewer.Tool.NextMode(), columns: 2);
             AddButton("inventory", "Inventory", () => _inventory.Toggle(), columns: 2);
+            AddButton("area", "Area...", () => _areaOpen = true);
             _inventory = InventoryPanel.Create(viewer, textMaterial);
             _hotbar = new WristHotbar(_panel, viewer, Width - 2 * Margin);
             AddButton("server", "Server address...", StartEditing, columns: 2);
             AddButton("password", "Password...", StartPassword, columns: 2);
 
             foreach (string key in new[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0" })
-                AddButton("key" + key, key, () => Type(key), pad: true, columns: 3);
-            AddButton("back", "Delete", () => { if (_draft.Length > 0) _draft = _draft.Substring(0, _draft.Length - 1); }, pad: true, columns: 3);
-            AddButton("clear", "Clear", () => _draft = "", pad: true, columns: 3);
-            AddButton("colon", ": port", () => Type(":"), pad: true, columns: 3);
-            AddButton("keyboard", "Keyboard", OpenKeyboard, pad: true, columns: 3);
-            AddButton("cancel", "Cancel", () => _editing = false, pad: true, columns: 2);
-            AddButton("connect", "Connect", Connect, pad: true, columns: 2);
+                AddButton("key" + key, key, () => Type(key), page: Page.Pad, columns: 3);
+            AddButton("back", "Delete", () => { if (_draft.Length > 0) _draft = _draft.Substring(0, _draft.Length - 1); }, page: Page.Pad, columns: 3);
+            AddButton("clear", "Clear", () => _draft = "", page: Page.Pad, columns: 3);
+            AddButton("colon", ": port", () => Type(":"), page: Page.Pad, columns: 3);
+            AddButton("keyboard", "Keyboard", OpenKeyboard, page: Page.Pad, columns: 3);
+            AddButton("cancel", "Cancel", () => _editing = false, page: Page.Pad, columns: 2);
+            AddButton("connect", "Connect", Connect, page: Page.Pad, columns: 2);
+
+            const int s = AreaControl.Step;
+            AddButton("narrower", $"Width -{s}", () => viewer.ResizeArea(-s, 0, 0), page: Page.Area, columns: 2);
+            AddButton("wider", $"Width +{s}", () => viewer.ResizeArea(s, 0, 0), page: Page.Area, columns: 2);
+            AddButton("shallower", $"Depth -{s}", () => viewer.ResizeArea(0, 0, -s), page: Page.Area, columns: 2);
+            AddButton("deeper", $"Depth +{s}", () => viewer.ResizeArea(0, 0, s), page: Page.Area, columns: 2);
+            AddButton("lower", $"Height -{s}", () => viewer.ResizeArea(0, -s, 0), page: Page.Area, columns: 2);
+            AddButton("taller", $"Height +{s}", () => viewer.ResizeArea(0, s, 0), page: Page.Area, columns: 2);
+            AddButton("down", $"Down {s}", () => viewer.MoveArea(0, -s, 0), page: Page.Area, columns: 2);
+            AddButton("up", $"Up {s}", () => viewer.MoveArea(0, s, 0), page: Page.Area, columns: 2);
+            AddButton("lockHeight", "Height", () => viewer.LockHeight = !viewer.LockHeight, page: Page.Area);
+            AddButton("default", "Default area", viewer.ResetArea, page: Page.Area, columns: 2);
+            AddButton("done", "Done", () => _areaOpen = false, page: Page.Area, columns: 2);
         }
 
         private void StartEditing()
@@ -200,7 +219,7 @@ namespace ArTable.Viewer
             _editing = false;
         }
 
-        private void AddButton(string id, string label, Action onPress, bool pad = false, int columns = 1)
+        private void AddButton(string id, string label, Action onPress, Page page = Page.Main, int columns = 1)
         {
             var root = new GameObject("Button " + id).transform;
             root.SetParent(_panel, false);
@@ -215,7 +234,7 @@ namespace ArTable.Viewer
             collider.size = new Vector3(width, ButtonHeight, 0.004f);
             TextMesh text = CreateText(root, label, TextAnchor.MiddleCenter, 0.0018f);
             text.transform.localPosition = new Vector3(0f, 0f, -0.002f);
-            _buttons.Add(new Button { Id = id, Pad = pad, Columns = columns, Root = root, Collider = collider, Label = text, Background = renderer, OnPress = onPress });
+            _buttons.Add(new Button { Id = id, Columns = columns, Root = root, Collider = collider, Label = text, Background = renderer, OnPress = onPress, Page = page });
         }
 
         private static float ButtonWidth(int columns) => (Width - 2 * Margin - (columns - 1) * Gap) / columns;
@@ -318,7 +337,17 @@ namespace ArTable.Viewer
                 $"AR Table ({viewer.Platform?.DisplayName}) - {viewer.Status}",
                 viewer.ServerUrl,
             };
-            if (_editing)
+            if (_areaOpen && !viewer.CanMoveArea) _areaOpen = false; // e.g. reconnected without the password
+            if (!_editing && _areaOpen && region != null && viewer.View is Region r)
+            {
+                lines.Add("");
+                lines.Add($"Area {r.SizeX} wide, {r.SizeZ} deep, {r.SizeY} tall");
+                lines.Add($"from {r.OriginX} {r.OriginY} {r.OriginZ} to {r.MaxX} {r.MaxY} {r.MaxZ}");
+                lines.Add($"At most {region.Area.MaxWidth} wide and deep, {region.Area.MaxHeight} tall.");
+                lines.Add("To move it: Look tool, pinch the table and drag");
+                lines.Add(viewer.LockHeight ? "(sideways only: the height is locked)." : "(up and down too: lift the hand to see lower).");
+            }
+            else if (_editing)
             {
                 lines.Add("");
                 lines.Add(_editingPassword ? "Viewer password (viewerToken in config/artable.json):" : "Minecraft PC address:");
@@ -330,7 +359,7 @@ namespace ArTable.Viewer
             else if (region != null)
             {
                 int players = session.Players.Count;
-                lines.Add($"Region {region.Region}  {session.SectionsReceived}/{region.SectionCount} sections, " +
+                lines.Add($"Area {viewer.View}  {session.SectionsReceived}/{region.SectionCount} sections, " +
                           (players == 1 ? "1 player" : $"{players} players"));
                 if (viewer.LastPose is DevicePose pose)
                     lines.Add($"You (head) at {pose.X:0} {pose.Y:0} {pose.Z:0}, {pose.HeadSize:0.#} blocks");
@@ -342,12 +371,12 @@ namespace ArTable.Viewer
                     : $"Pointing at {target}.");
             }
             if (session.LastError != null) lines.Add("Error: " + Shorten(session.LastError, 60));
-            if (!_editing && platformHud?.Hint != null)
+            if (CurrentPage == Page.Main && platformHud?.Hint != null)
             {
                 lines.Add("");
                 lines.AddRange(Wrap(platformHud.Hint, 44));
             }
-            if (!_editing && platformHud?.Controls != null)
+            if (CurrentPage == Page.Main && platformHud?.Controls != null)
             {
                 lines.Add("");
                 lines.AddRange(Wrap(platformHud.Controls, 48));
@@ -369,9 +398,11 @@ namespace ArTable.Viewer
                     "inventory" => _inventory != null && _inventory.IsOpen ? "Close inventory" : "Inventory",
                     "colon" => _editingPassword ? null : ": port",
                     "connect" => _editingPassword ? "Save" : "Connect",
+                    "area" => viewer.CanMoveArea ? "Area..." : null,
+                    "lockHeight" => viewer.LockHeight ? "Dragging: height locked" : "Dragging: height free",
                     _ => b.Label.text,
                 };
-                bool visible = b.Pad == _editing && !string.IsNullOrEmpty(label);
+                bool visible = b.Page == CurrentPage && !string.IsNullOrEmpty(label);
                 b.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
                 b.Label.text = label;
@@ -393,8 +424,9 @@ namespace ArTable.Viewer
             // the hotbar under the buttons, like the bottom of the game's screen
             if (_hotbar != null)
             {
-                _hotbar.Root.gameObject.SetActive(!_editing);
-                if (!_editing)
+                bool showHotbar = CurrentPage == Page.Main;
+                _hotbar.Root.gameObject.SetActive(showHotbar);
+                if (showHotbar)
                 {
                     _hotbar.Root.localPosition = new Vector3(-Width / 2 + Margin, y, -0.0005f);
                     _hotbar.Refresh();

@@ -33,8 +33,11 @@ namespace ArTable.Core.Protocol
         public const string Break = "break";
         public const string Place = "place";
 
-        /// <summary><paramref name="token"/> is the viewer password; left out when empty (watch only).</summary>
-        public static string ClientHello(string client, string token = null)
+        /// <summary>
+        /// <paramref name="token"/> is the viewer password; left out when empty (watch only). <paramref name="area"/>
+        /// asks to start with that area (e.g. the one used last time); the server falls back to its default.
+        /// </summary>
+        public static string ClientHello(string client, string token = null, Region? area = null)
         {
             var o = new JObject
             {
@@ -43,8 +46,30 @@ namespace ArTable.Core.Protocol
                 ["client"] = client,
             };
             if (!string.IsNullOrEmpty(token)) o["token"] = token;
+            if (area is Region r) o["region"] = new JObject { ["origin"] = Vec(r.OriginX, r.OriginY, r.OriginZ), ["size"] = Vec(r.SizeX, r.SizeY, r.SizeZ) };
             return o.ToString(Formatting.None);
         }
+
+        public const string RegionRequestType = "region_request";
+
+        /// <summary>
+        /// Asks to load another area (needs the password). Null goes back to the server's default area.
+        /// <paramref name="keep"/>: the viewer keeps what it has and the server sends only the sections that differ.
+        /// </summary>
+        public static string RegionRequest(Region? area, bool keep = false)
+        {
+            var o = new JObject { ["type"] = RegionRequestType };
+            if (keep) o["keep"] = true;
+            if (area is Region r)
+            {
+                o["origin"] = Vec(r.OriginX, r.OriginY, r.OriginZ);
+                o["size"] = Vec(r.SizeX, r.SizeY, r.SizeZ);
+            }
+            else o["reset"] = true;
+            return o.ToString(Formatting.None);
+        }
+
+        private static JObject Vec(int x, int y, int z) => new JObject { ["x"] = x, ["y"] = y, ["z"] = z };
 
         /// <summary>Break the block at (x, y, z), or place <paramref name="state"/> there. World coordinates.</summary>
         public static string EditMessage(string action, int x, int y, int z, string state = null)
@@ -163,12 +188,24 @@ namespace ArTable.Core.Protocol
             {
                 throw new ProtocolException(e.Message, e);
             }
+            AreaInfo area = null;
+            if (o["area"] is JObject a)
+            {
+                area = new AreaInfo
+                {
+                    Own = a["own"]?.Type == JTokenType.Boolean && (bool)a["own"],
+                    MaxWidth = GetInt(a, "maxWidth"),
+                    MaxHeight = GetInt(a, "maxHeight"),
+                };
+            }
             return new RegionInfo
             {
                 Dimension = GetString(o, "dimension"),
                 Region = region,
                 PaletteVersion = GetString(o, "paletteVersion"),
                 SectionCount = GetInt(o, "sectionCount"),
+                Area = area,
+                Keep = o["keep"]?.Type == JTokenType.Boolean && (bool)o["keep"],
             };
         }
 

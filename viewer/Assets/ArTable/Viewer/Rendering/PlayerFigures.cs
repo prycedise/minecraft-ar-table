@@ -50,12 +50,15 @@ namespace ArTable.Viewer.Rendering
         }
 
         /// <summary>Moves the figures towards the latest positions. Call once per frame.</summary>
-        public void Update(IReadOnlyList<PlayerInfo> players, Region? region, Camera camera, float dt)
+        /// <param name="frame">Mesh positions are world positions minus this region's origin (z negated).</param>
+        /// <param name="view">The part of the world shown; players more than a block or two outside it are hidden.</param>
+        public void Update(IReadOnlyList<PlayerInfo> players, Region frame, Region? view, Camera camera, float dt)
         {
             foreach (var f in _figures.Values) f.Seen = false;
-            if (region.HasValue)
+            if (view.HasValue)
             {
-                Region r = region.Value;
+                Region r = frame;
+                Region v = view.Value;
                 for (int i = 0; i < players.Count && i < MaxFigures; i++)
                 {
                     PlayerInfo p = players[i];
@@ -69,6 +72,11 @@ namespace ArTable.Viewer.Rendering
                     if (f.LabelText.text != p.Name) f.LabelText.text = p.Name;
                     f.Motion.Step(p, dt);
                     Pose(f, r, camera);
+                    // the server sends players near the loaded buffer; show those at the shown area's edge or in it
+                    bool near = f.Motion.X > v.OriginX - 2 && f.Motion.X < v.OriginX + v.SizeX + 2 &&
+                                f.Motion.Y > v.OriginY - 3 && f.Motion.Y < v.OriginY + v.SizeY + 1 &&
+                                f.Motion.Z > v.OriginZ - 2 && f.Motion.Z < v.OriginZ + v.SizeZ + 2;
+                    if (f.Root.gameObject.activeSelf != near) f.Root.gameObject.SetActive(near);
                 }
             }
             _gone.Clear();

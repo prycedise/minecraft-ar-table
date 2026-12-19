@@ -5,7 +5,13 @@ import com.mcartable.net.RegionSource;
 import com.mcartable.net.StreamServer;
 import com.mcartable.protocol.Protocol;
 import com.mcartable.region.Region;
+import com.mcartable.region.RegionLimits;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -49,6 +55,11 @@ public final class RegionStreamer implements RegionSource {
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 	private volatile ServerLevel level;
 	private volatile Region region;
+	/** The areas viewers watch (from the stream server); block changes are collected inside these. */
+	private volatile List<Region> watched = List.of();
+	/** Chunks (packed x, z) holding a viewer ticket, and those that loaded this tick. Server thread. */
+	private final Set<Long> ticketed = new java.util.HashSet<>();
+	private final Set<Long> loadedChunks = new java.util.LinkedHashSet<>();
 	private int ticksSincePlayers;
 	private final List<Protocol.CatalogTab> catalog;
 
@@ -60,6 +71,7 @@ public final class RegionStreamer implements RegionSource {
 		this.streamServer = new StreamServer(new InetSocketAddress(config.bindAddress, config.port), server,
 				this, "artable " + modVersion, minecraftVersion);
 		this.streamServer.setViewerToken(config.viewerToken);
+		this.streamServer.setRegionLimits(limits());
 		this.catalog = BlockCatalog.build(server, config.editDeniedBlocks);
 		this.streamServer.setTextures(com.mcartable.textures.TextureLibrary.create(config.textureSources,
 				RegionStreamer.class.getClassLoader(), minecraftVersion));
@@ -91,6 +103,7 @@ public final class RegionStreamer implements RegionSource {
 		if (heads != null) {
 			heads.removeAll();
 		}
+		setTickets(Set.of());
 		try {
 			streamServer.stop(1000);
 		} catch (InterruptedException e) {
@@ -99,32 +112,81 @@ public final class RegionStreamer implements RegionSource {
 		ArTableMod.LOGGER.info("Viewer WebSocket server stopped");
 	}
 
+	/** Chunk tickets that keep viewers' areas loaded (and ticking, so they stay live). Not saved with the world. */
+	private static TicketType viewerTicket;
+	/** Loads the area's chunks fully (radius 1 makes them tick; their neighbours load as a border). */
+	private static final int TICKET_RADIUS = 1;
+
+	/** Registers {@link #viewerTicket}; call from the mod initializer, while registries are open. */
+	public static void registerTicketType() {
+		if (viewerTicket == null) {
+			viewerTicket = Registry.register(BuiltInRegistries.TICKET_TYPE, Identifier.fromNamespaceAndPath(ArTableMod.MOD_ID, "viewer"),
+					new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION
+							| TicketType.FLAG_KEEP_DIMENSION_ACTIVE));
+		}
+	}
+
 	/** Called by {@code LevelChunkMixin} for every block state change, on any level. */
 	public static void onBlockChanged(Level level, BlockPos pos) {
 		RegionStreamer s = active;
-		if (s != null && level == s.level && s.region.contains(pos.getX(), pos.getY(), pos.getZ())) {
-			s.pending.add(pos.asLong());
+		if (s != null && level == s.level) {
+			for (Region r : s.watched) {
+				if (r.contains(pos.getX(), pos.getY(), pos.getZ())) {
+					s.pending.add(pos.asLong());
+					return;
+				}
+			}
+		}
+	}
+
+	/** A chunk finished loading; viewers whose area reaches into it get its sections at the end of the tick. */
+	public static void onChunkLoaded(Level level, int cx, int cz) {
+		RegionStreamer s = active;
+		if (s != null) {
+			s.lastChunk = null;
+		}
+		if (s != null && level == s.level && s.ticketed.contains(Region.packChunk(cx, cz))) {
+			s.loadedChunks.add(Region.packChunk(cx, cz));
 		}
 	}
 
 	/** Moves the floating heads and sends the block changes collected during this tick. Call at the end of each server tick. */
 	public void tick() {
+		lastChunk = null; // never read a chunk object that may have unloaded since
 		if (heads != null) {
-			heads.tick(level, region, streamServer.viewerPoses());
+			heads.tick(level, streamServer.viewerPoses());
 		}
 		flush();
+		if (!loadedChunks.isEmpty()) {
+			List<Long> chunks = new ArrayList<>(loadedChunks);
+			loadedChunks.clear();
+			for (long packed : chunks) {
+				streamServer.resendChunk((int) (packed >> 32), (int) packed);
+			}
+		}
 		if (config.playersEnabled && ++ticksSincePlayers >= Math.max(1, config.playersIntervalTicks)) {
 			ticksSincePlayers = 0;
-			streamServer.broadcastEntities(nearbyPlayers());
+			streamServer.broadcastEntities(visiblePlayers(), Math.max(0, config.playersMargin));
 		}
 	}
 
-	/** Players (not spectators or invisible ones) in the streamed level near the region. */
-	private List<Protocol.PlayerInfo> nearbyPlayers() {
-		Region r = region;
+	/** Players (not spectators or invisible ones) in the streamed level near any area a viewer watches. */
+	private List<Protocol.PlayerInfo> visiblePlayers() {
+		List<Region> regions = watched;
 		List<Protocol.PlayerInfo> out = new ArrayList<>();
+		if (regions.isEmpty()) {
+			return out;
+		}
+		int margin = Math.max(0, config.playersMargin);
 		for (ServerPlayer p : level.players()) {
-			if (p.isSpectator() || p.isInvisible() || !r.near(p.getX(), p.getY(), p.getZ(), Math.max(0, config.playersMargin))) {
+			if (p.isSpectator() || p.isInvisible()) {
+				continue;
+			}
+			boolean near = false;
+			for (Region r : regions) {
+				near |= r.near(p.getX(), p.getY(), p.getZ(), margin);
+			}
+			if (!near) {
 				continue;
 			}
 			out.add(new Protocol.PlayerInfo(p.getUUID().toString(), p.getGameProfile().name(), p.getX(), p.getY(), p.getZ(),
@@ -162,9 +224,38 @@ public final class RegionStreamer implements RegionSource {
 
 	/** Re-reads the region from config and resends everything to viewers. Call on the server thread. */
 	public void regionChanged() {
+		ServerLevel before = level;
 		refreshRegion();
 		pending.clear();
+		if (level != before) {
+			setTickets(Set.of()); // the tickets were in the old dimension
+		}
+		streamServer.setRegionLimits(limits());
 		streamServer.resendFullState();
+	}
+
+	private RegionLimits limits() {
+		return new RegionLimits(Math.max(1, config.maxRegionWidth), Math.max(1, config.maxRegionHeight),
+				level.getMinY(), level.getMaxY() + 1, RegionLimits.VIEWER_BUFFER);
+	}
+
+	/** Keeps the chunks under {@code chunks} loaded with viewer tickets, and lets the others go. Server thread. */
+	private void setTickets(Set<Long> chunks) {
+		if (viewerTicket == null) {
+			return;
+		}
+		for (java.util.Iterator<Long> it = ticketed.iterator(); it.hasNext(); ) {
+			long packed = it.next();
+			if (!chunks.contains(packed)) {
+				level.getChunkSource().removeTicketWithRadius(viewerTicket, new ChunkPos((int) (packed >> 32), (int) packed), TICKET_RADIUS);
+				it.remove();
+			}
+		}
+		for (long packed : chunks) {
+			if (ticketed.add(packed)) {
+				level.getChunkSource().addTicketWithRadius(viewerTicket, new ChunkPos((int) (packed >> 32), (int) packed), TICKET_RADIUS);
+			}
+		}
 	}
 
 	private void refreshRegion() {
@@ -198,9 +289,33 @@ public final class RegionStreamer implements RegionSource {
 		return region;
 	}
 
+	/** Air where the chunk is not loaded yet: it is sent again once it loads (never loaded here on the spot). */
 	@Override
 	public String stateAt(int x, int y, int z) {
-		return BlockStateParser.serialize(level.getBlockState(cursor.set(x, y, z)));
+		int cx = x >> 4, cz = z >> 4;
+		LevelChunk chunk = lastChunk;
+		// snapshots read a section at a time, so the same chunk comes up 4096 times in a row
+		if (chunk == null || chunk.getPos().x() != cx || chunk.getPos().z() != cz || chunk.getLevel() != level) {
+			chunk = level.getChunkSource().getChunkNow(cx, cz);
+			lastChunk = chunk;
+		}
+		if (chunk == null) {
+			return "minecraft:air";
+		}
+		// a 64-block area is half a million blocks; naming each state once instead of per block keeps resends cheap
+		return stateNames.computeIfAbsent(chunk.getBlockState(cursor.set(x, y, z)), BlockStateParser::serialize);
+	}
+
+	/** Server thread only. Block states are interned by the game, so identity works. */
+	private final java.util.Map<BlockState, String> stateNames = new java.util.IdentityHashMap<>();
+	private LevelChunk lastChunk;
+
+	@Override
+	public void watchedRegionsChanged(List<Region> regions) {
+		watched = regions;
+		Set<Long> chunks = new java.util.HashSet<>();
+		regions.forEach(r -> chunks.addAll(r.chunks()));
+		setTickets(chunks);
 	}
 
 	@Override
@@ -210,7 +325,7 @@ public final class RegionStreamer implements RegionSource {
 
 	/** Applies a viewer's break or place after checking it. Server thread. */
 	@Override
-	public String applyEdit(Protocol.Edit edit) {
+	public String applyEdit(Protocol.Edit edit, Region region) {
 		if (!region.contains(edit.x(), edit.y(), edit.z())) {
 			return "outside the region";
 		}
@@ -239,7 +354,7 @@ public final class RegionStreamer implements RegionSource {
 			return blockId(state) + " cannot be placed from the table";
 		}
 		if (edit.placement() != null && state.getBlock().asItem() instanceof BlockItem item) {
-			return placeLikeTheGame(edit.placement(), pos, item, state);
+			return placeLikeTheGame(edit.placement(), pos, item, state, region);
 		}
 		if (!current.canBeReplaced()) {
 			return "there is already a block there";
@@ -254,7 +369,7 @@ public final class RegionStreamer implements RegionSource {
 	 * torch, the second half of doors and beds and so on all come out as in the game, and it refuses spots
 	 * the block cannot survive in or that an entity is standing in.
 	 */
-	private String placeLikeTheGame(Protocol.Placement placement, BlockPos pos, BlockItem item, BlockState state) {
+	private String placeLikeTheGame(Protocol.Placement placement, BlockPos pos, BlockItem item, BlockState state, Region region) {
 		Direction face = Direction.byName(placement.face());
 		BlockPos clicked = pos.relative(face.getOpposite());
 		Vec3 faceCentre = Vec3.atCenterOf(clicked).add(face.getUnitVec3().scale(0.5));

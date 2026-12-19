@@ -35,7 +35,7 @@ JSON text frames, each with a `type`; the viewer starts with `hello`. Full spec:
 
 Server to viewer: `hello`, `region_info`, `section_snapshot` (palette + run-length indices), `block_update`, `block_textures` (PNGs plus per-state faces or model elements, sent before first use), `entities` (players near the region, only when changed), `block_catalog` (inventory tabs, once per connection), `error`.
 
-Viewer to server: `hello` (with optional `token`, the viewer password), `pose` (~20 Hz, already in world coordinates), `edit` (break/place), `textures_request` (icon textures, at most 512 states).
+Viewer to server: `hello` (with optional `token`, the viewer password, and `region` to resume an area), `pose` (~20 Hz, already in world coordinates), `edit` (break/place), `textures_request` (icon textures, at most 512 states), `region_request` (move or resize this viewer's own area; `keep` sends only changed sections).
 
 The server validates edits: right password, inside the region, chunk loaded, not in `editDeniedBlocks`, target replaceable for place.
 
@@ -67,8 +67,8 @@ The server validates edits: right password, inside the region, chunk loaded, not
 1. ~~**Block orientation when placing from the headset.**~~ Done: place edits carry the clicked face, hit point and pointing direction, and the server places with `BlockItem.place` through `ViewerPlaceContext`. A manual rotate option could still be added if wanted.
 2. **Mobs, not just players:** extend `entities` with other entity types near the region (type id, position, rotation) and draw simple figures or boxes per type.
 3. **Real player model and skin:** use each player's actual skin (the mod can read the profile's texture URL and fetch the PNG, or send it to the viewer) on a proper player model with the game's UV layout, instead of coloured boxes.
-4. **Changing the viewed area from the headset:** pan the region around, resize it (e.g. 32x32 up to 64x64) and possibly set a custom scale, from the wrist menu. Needs a viewer-to-server message to move or resize the region (password-protected) and attention to performance with more sections.
-5. **Follow a player:** use the panning above to keep the region centred on a chosen player as they move, resnapshotting or streaming the new edge sections smoothly.
+4. ~~**Changing the viewed area from the headset.**~~ Done: each viewer has its own area (`region_request`, password-protected, limited by `maxRegionWidth`/`maxRegionHeight`; its chunks get a ticket). The viewer loads a section-aligned buffer around its view (`WorldStore.View` inside `Region`, fixed `MeshOrigin`), drags live in Look mode (height optional), fetches only new sections near the edge, resizes from the wrist menu's Area page and keeps the table footprint.
+5. **Follow a player:** move the view to keep a chosen player centred, using the same view-in-buffer mechanism (`WorldStore.SetView` plus `keep` buffer requests).
 
 ## Working agreements
 - The human runs Minecraft, the Unity editor and the headset. Claude Code builds the mod with Gradle, runs tests, builds the APK and fixes compiler errors itself.

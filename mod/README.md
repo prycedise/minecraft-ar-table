@@ -49,6 +49,13 @@ Players on the table (viewers draw other players as tiny figures with their name
 `playersIntervalTicks` (ticks between updates, default 2 = 10 a second; nothing is sent while nobody moves).
 Spectators and invisible players are left out.
 
+Areas chosen from the headset: viewers with the password can move and resize their own area (each viewer
+separately; the config's region is the default everyone starts with). `maxRegionWidth` (x and z, default
+64) and `maxRegionHeight` (default 64) cap the size shown; viewers may load up to 64 blocks more around it so
+they can pan without waiting. Areas are kept inside the world's build height. While
+a viewer watches an area its chunks stay loaded and ticking (with the mod's own chunk ticket, not saved in
+the world), so a far-away area loads and stays live; chunks that were not loaded yet arrive a moment later.
+
 ## Commands (op level 2)
 - `/artable info`: show the region, viewer server address and connected viewers
 - `/artable origin <x y z>`: move the region's minimum corner (uses your current dimension) and save

@@ -5,6 +5,7 @@ import com.mcartable.region.RegionScanner;
 import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -65,6 +66,10 @@ public class ArTableMod implements ModInitializer {
 				streamer.tick();
 			}
 		});
+		// keeps viewers' areas loaded; registered now, while registries are still open
+		RegionStreamer.registerTicketType();
+		// sections that were not loaded when a viewer got its area are sent once they load
+		ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> RegionStreamer.onChunkLoaded(level, chunk.getPos().x(), chunk.getPos().z()));
 
 		// floating heads saved by an earlier run (a crash skips the cleanup) are dropped instead of loaded
 		ServerEntityEvents.ALLOW_LOAD.register((entity, level, reason, fresh) -> !RegionStreamer.isLeftoverHead(entity));

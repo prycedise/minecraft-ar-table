@@ -6,6 +6,7 @@ import com.mcartable.protocol.ProtocolException;
 import com.mcartable.protocol.SectionSnapshot;
 import com.mcartable.textures.TextureLibrary;
 import com.mcartable.region.Region;
+import com.mcartable.region.RegionLimits;
 import org.java_websocket.WebSocket;
 import org.java_websocket.framing.CloseFrame;
 import org.java_websocket.handshake.ClientHandshake;
@@ -42,13 +43,19 @@ public class StreamServer extends WebSocketServer {
 	/** Where block textures come from; null sends none (viewers fall back to flat colours). */
 	private volatile TextureLibrary textures;
 	private volatile Exception startError;
-	/** The last entities message sent, so unchanged lists are not resent and new viewers get it. Server thread. */
-	private String lastEntities;
+	/** What areas viewers may ask for; null until the game sets it (then requests are refused). */
+	private volatile RegionLimits limits;
+	/** More changes than this for one viewer in one batch are sent as a full resnapshot instead. */
+	private static final int MAX_UPDATES_PER_BATCH = 4096;
 
 	/** Per-connection state, stored as the connection's attachment. */
 	private static final class Session {
 		final int id;
 		volatile String client;
+		/** This viewer's own area; null while it uses the server's default. */
+		volatile Region region;
+		/** The last entities message sent to this viewer (null: send the next one). Server thread only. */
+		String lastEntities;
 		/** True if the viewer's hello carried the right password. */
 		volatile boolean canEdit;
 		/** Block states and texture names this viewer already has. Server thread only. */
@@ -65,6 +72,8 @@ public class StreamServer extends WebSocketServer {
 		volatile boolean ready;
 		/** The block catalog goes once per connection. Server thread only. */
 		boolean catalogSent;
+		/** True once the viewer has been sent an area, so its chunks are kept loaded. Server thread only. */
+		boolean watching;
 	}
 
 	public StreamServer(InetSocketAddress address, Executor serverThread, RegionSource source,
@@ -105,6 +114,9 @@ public class StreamServer extends WebSocketServer {
 	public void onClose(WebSocket conn, int code, String reason, boolean remote) {
 		Session s = conn.getAttachment();
 		LOGGER.info("Viewer {} disconnected ({} {})", s != null && s.client != null ? s.client : conn.getRemoteSocketAddress(), code, reason);
+		if (s != null && s.client != null) {
+			serverThread.execute(this::updateWatched); // let its area's chunks unload
+		}
 	}
 
 	@Override
@@ -155,6 +167,7 @@ public class StreamServer extends WebSocketServer {
 			}
 			case Protocol.EDIT -> handleEdit(conn, session, msg);
 			case Protocol.TEXTURES_REQUEST -> handleTexturesRequest(conn, session, msg);
+			case Protocol.REGION_REQUEST -> handleRegionRequest(conn, session, msg);
 			case Protocol.HELLO -> conn.send(Protocol.error("already said hello"));
 			default -> conn.send(Protocol.error("unknown message type '" + type + "'"));
 		}
@@ -179,12 +192,102 @@ public class StreamServer extends WebSocketServer {
 		LOGGER.info("Viewer '{}' said hello from {}{}", hello.client(), conn.getRemoteSocketAddress(),
 				session.canEdit ? " (may edit)" : hello.token().isEmpty() ? "" : " (wrong password, watch only)");
 		conn.send(Protocol.serverHello(serverName, minecraftVersion));
+		if (hello.region() != null && session.canEdit) {
+			// where this viewer was last time; silently the default if it is no longer allowed
+			RegionLimits.Checked checked = check(hello.region());
+			if (checked.region() != null) {
+				session.region = checked.region();
+			}
+		}
 		serverThread.execute(() -> {
 			if (conn.isOpen()) {
-				java.util.Set<String> states = new java.util.HashSet<>();
-					sendAll(List.of(conn), buildFullState(states), states);
+				sendFullState(conn);
 			}
 		});
+	}
+
+	/** A viewer moving or resizing its own area (needs the viewer password, like edits). */
+	private void handleRegionRequest(WebSocket conn, Session session, JsonObject msg) {
+		if (!session.canEdit) {
+			conn.send(Protocol.error(viewerToken.isEmpty()
+					? "moving the area is off: set viewerToken in config/artable.json"
+					: "moving the area needs the viewer password"));
+			return;
+		}
+		Region wanted;
+		try {
+			wanted = Protocol.parseRegionRequest(msg);
+		} catch (ProtocolException e) {
+			conn.send(Protocol.error("bad region_request: " + e.getMessage()));
+			return;
+		}
+		Region region = null;
+		if (wanted != null) {
+			RegionLimits.Checked checked = check(wanted);
+			if (checked.region() == null) {
+				conn.send(Protocol.error("area refused: " + checked.problem()));
+				return;
+			}
+			region = checked.region();
+		}
+		Region chosen = region;
+		boolean keep = Protocol.regionRequestKeeps(msg);
+		serverThread.execute(() -> {
+			Region before = session.ready ? regionOf(session) : null;
+			session.region = chosen;
+			if (!conn.isOpen()) {
+				return;
+			}
+			if (keep && before != null) {
+				sendChangedSections(conn, before);
+			} else {
+				sendFullState(conn);
+			}
+		});
+	}
+
+	/**
+	 * After a move that keeps what the viewer has: region info marked {@code keep}, then only the sections of
+	 * the new area that may differ from what the viewer holds, i.e. all but those wholly inside both the old
+	 * and the new area. Server thread.
+	 */
+	private void sendChangedSections(WebSocket conn, Region before) {
+		Session s = conn.getAttachment();
+		updateWatched();
+		Region region = regionOf(s);
+		java.util.Set<String> states = new java.util.HashSet<>();
+		List<String> snapshots = new ArrayList<>();
+		for (Region.SectionPos pos : region.sections()) {
+			if (before.containsSection(pos) && region.containsSection(pos)) {
+				continue;
+			}
+			SectionSnapshot snapshot = SectionSnapshot.encode(region, pos, source);
+			states.addAll(snapshot.palette());
+			snapshots.add(Protocol.sectionSnapshot(snapshot));
+		}
+		RegionLimits l = limits;
+		Protocol.Area area = s.canEdit && l != null ? new Protocol.Area(s.region != null, l.maxWidth(), l.maxHeight()) : null;
+		String tex = texturesFor(s, states);
+		if (tex != null) {
+			conn.send(tex);
+		}
+		conn.send(Protocol.regionInfo(new Protocol.RegionInfo(source.dimension(), region, minecraftVersion, snapshots.size(), area, true)));
+		snapshots.forEach(conn::send);
+	}
+
+	private RegionLimits.Checked check(Region wanted) {
+		RegionLimits l = limits;
+		return l == null ? new RegionLimits.Checked(null, "the server is not ready") : l.check(wanted);
+	}
+
+	/** Sets what areas viewers may ask for. */
+	public void setRegionLimits(RegionLimits limits) {
+		this.limits = limits;
+	}
+
+	private Region regionOf(Session s) {
+		Region r = s.region;
+		return r != null ? r : source.region();
 	}
 
 	private void handleEdit(WebSocket conn, Session session, JsonObject msg) {
@@ -202,7 +305,7 @@ public class StreamServer extends WebSocketServer {
 			return;
 		}
 		serverThread.execute(() -> {
-			String problem = source.applyEdit(edit);
+			String problem = source.applyEdit(edit, regionOf(session));
 			if (problem != null && conn.isOpen()) {
 				conn.send(Protocol.error("edit refused: " + problem));
 			}
@@ -296,12 +399,13 @@ public class StreamServer extends WebSocketServer {
 				b.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 	}
 
-	/** Region info plus every section. Must run on the server thread. */
-	private List<String> buildFullState(java.util.Set<String> states) {
-		Region region = source.region();
+	/** Region info plus every section of {@code region}. Must run on the server thread. */
+	private List<String> buildFullState(Session s, Region region, java.util.Set<String> states) {
 		List<Region.SectionPos> sections = region.sections();
 		List<String> out = new ArrayList<>(sections.size() + 1);
-		out.add(Protocol.regionInfo(new Protocol.RegionInfo(source.dimension(), region, minecraftVersion, sections.size())));
+		RegionLimits l = limits;
+		Protocol.Area area = s.canEdit && l != null ? new Protocol.Area(s.region != null, l.maxWidth(), l.maxHeight()) : null;
+		out.add(Protocol.regionInfo(new Protocol.RegionInfo(source.dimension(), region, minecraftVersion, sections.size(), area)));
 		for (Region.SectionPos pos : sections) {
 			SectionSnapshot snapshot = SectionSnapshot.encode(region, pos, source);
 			states.addAll(snapshot.palette());
@@ -310,30 +414,46 @@ public class StreamServer extends WebSocketServer {
 		return out;
 	}
 
-	private void sendAll(List<WebSocket> targets, List<String> messages, java.util.Set<String> states) {
-		for (WebSocket conn : targets) {
-			if (!conn.isOpen()) {
-				continue;
+	/** Sends region info and every section of the viewer's area, then marks it ready. Server thread. */
+	private void sendFullState(WebSocket conn) {
+		Session s = conn.getAttachment();
+		s.watching = true;
+		updateWatched(); // so the area's chunks start loading
+		java.util.Set<String> states = new java.util.HashSet<>();
+		List<String> messages = buildFullState(s, regionOf(s), states);
+		String tex = texturesFor(s, states);
+		if (tex != null) {
+			conn.send(tex);
+		}
+		messages.forEach(conn::send);
+		s.lastEntities = null; // the next players message goes out even if it looks the same
+		if (!s.catalogSent) {
+			s.catalogSent = true;
+			List<Protocol.CatalogTab> catalog = source.catalog();
+			if (!catalog.isEmpty()) {
+				conn.send(Protocol.blockCatalog(catalog));
 			}
+		}
+		s.ready = true;
+	}
+
+	/** The areas viewers are looking at, without repeats; told to the source when they change. Server thread. */
+	private void updateWatched() {
+		java.util.LinkedHashSet<Region> regions = new java.util.LinkedHashSet<>();
+		for (WebSocket conn : getConnections()) {
 			Session s = conn.getAttachment();
-			String tex = texturesFor(s, states);
-			if (tex != null) {
-				conn.send(tex);
+			if (s != null && s.watching && conn.isOpen()) {
+				regions.add(regionOf(s));
 			}
-			messages.forEach(conn::send);
-			if (lastEntities != null) {
-				conn.send(lastEntities);
-			}
-			if (!s.catalogSent) {
-				s.catalogSent = true;
-				List<Protocol.CatalogTab> catalog = source.catalog();
-				if (!catalog.isEmpty()) {
-					conn.send(Protocol.blockCatalog(catalog));
-				}
-			}
-			s.ready = true;
+		}
+		List<Region> list = List.copyOf(regions);
+		if (!list.equals(watched)) {
+			watched = list;
+			source.watchedRegionsChanged(list);
 		}
 	}
+
+	private List<Region> watched = List.of();
 
 	private List<WebSocket> readyViewers() {
 		List<WebSocket> out = new ArrayList<>();
@@ -346,53 +466,99 @@ public class StreamServer extends WebSocketServer {
 		return out;
 	}
 
-	/** Sends block changes to every viewer that has its snapshot. Call on the server thread. */
+	/** Sends each viewer the block changes inside its own area. Call on the server thread. */
 	public void broadcastBlockUpdates(List<Protocol.BlockChange> changes) {
 		if (changes.isEmpty()) {
 			return;
 		}
-		List<WebSocket> viewers = readyViewers();
-		if (viewers.isEmpty()) {
-			return;
-		}
-		String message = Protocol.blockUpdate(changes);
-		java.util.Set<String> states = new java.util.HashSet<>();
-		changes.forEach(c -> states.add(c.state()));
-		for (WebSocket conn : viewers) {
-			String tex = texturesFor(conn.getAttachment(), states);
+		for (WebSocket conn : readyViewers()) {
+			Session s = conn.getAttachment();
+			Region region = regionOf(s);
+			List<Protocol.BlockChange> mine = new ArrayList<>();
+			for (Protocol.BlockChange c : changes) {
+				if (region.contains(c.x(), c.y(), c.z())) {
+					mine.add(c);
+				}
+			}
+			if (mine.isEmpty()) {
+				continue;
+			}
+			if (mine.size() > MAX_UPDATES_PER_BATCH) {
+				sendFullState(conn);
+				continue;
+			}
+			java.util.Set<String> states = new java.util.HashSet<>();
+			mine.forEach(c -> states.add(c.state()));
+			String tex = texturesFor(s, states);
 			if (tex != null) {
 				conn.send(tex);
 			}
-			conn.send(message);
+			conn.send(Protocol.blockUpdate(mine));
 		}
 	}
 
 	/**
-	 * Sends the players near the region to every viewer that has its snapshot, unless the list is the same
-	 * as last time. Call on the server thread.
+	 * Sends each viewer the players within {@code margin} blocks of its area, unless that list is the same as
+	 * last time. {@code players} are all candidates in the streamed level. Call on the server thread.
 	 */
-	public void broadcastEntities(List<Protocol.PlayerInfo> players) {
-		String message = Protocol.entities(players);
-		if (message.equals(lastEntities)) {
-			return;
-		}
-		lastEntities = message;
+	public void broadcastEntities(List<Protocol.PlayerInfo> players, int margin) {
 		for (WebSocket conn : readyViewers()) {
-			conn.send(message);
+			Session s = conn.getAttachment();
+			Region region = regionOf(s);
+			List<Protocol.PlayerInfo> near = new ArrayList<>();
+			for (Protocol.PlayerInfo p : players) {
+				if (region.near(p.x(), p.y(), p.z(), margin)) {
+					near.add(p);
+				}
+			}
+			String message = Protocol.entities(near);
+			if (!message.equals(s.lastEntities)) {
+				s.lastEntities = message;
+				conn.send(message);
+			}
 		}
 	}
 
-	/** Resends region info and all sections to every viewer, e.g. after the region moved. Call on the server thread. */
-	public void resendFullState() {
-		List<WebSocket> viewers = readyViewers();
-		if (!viewers.isEmpty()) {
+	/**
+	 * Resends the sections in chunk column (cx, cz) to the viewers whose area reaches into it, e.g. once a
+	 * chunk that was not loaded at snapshot time has loaded. Call on the server thread.
+	 */
+	public void resendChunk(int cx, int cz) {
+		for (WebSocket conn : readyViewers()) {
+			Session s = conn.getAttachment();
+			Region region = regionOf(s);
+			if (!region.touchesChunk(cx, cz)) {
+				continue;
+			}
 			java.util.Set<String> states = new java.util.HashSet<>();
-			sendAll(viewers, buildFullState(states), states);
+			List<String> messages = new ArrayList<>();
+			for (Region.SectionPos pos : region.sections()) {
+				if (pos.x() == cx && pos.z() == cz) {
+					SectionSnapshot snapshot = SectionSnapshot.encode(region, pos, source);
+					states.addAll(snapshot.palette());
+					messages.add(Protocol.sectionSnapshot(snapshot));
+				}
+			}
+			String tex = texturesFor(s, states);
+			if (tex != null) {
+				conn.send(tex);
+			}
+			messages.forEach(conn::send);
 		}
 	}
 
-	/** A viewer's latest pose. {@code id} is unique for the life of the server; {@code ageMillis} is how old the pose is. */
-	public record ViewerPose(int id, String client, Protocol.Pose pose, long ageMillis) {}
+	/** Resends region info and all sections to every viewer, e.g. after the default area moved. Server thread. */
+	public void resendFullState() {
+		for (WebSocket conn : readyViewers()) {
+			sendFullState(conn);
+		}
+	}
+
+	/**
+	 * A viewer's latest pose. {@code id} is unique for the life of the server; {@code ageMillis} is how old
+	 * the pose is; {@code region} is the area the viewer is looking at.
+	 */
+	public record ViewerPose(int id, String client, Protocol.Pose pose, long ageMillis, Region region) {}
 
 	/** The latest pose of every open viewer that has sent one. Safe to call from any thread. */
 	public List<ViewerPose> viewerPoses() {
@@ -405,7 +571,7 @@ public class StreamServer extends WebSocketServer {
 			}
 			Protocol.Pose pose = s.pose;
 			if (pose != null) {
-				out.add(new ViewerPose(s.id, s.client, pose, (now - s.poseNanos) / 1_000_000));
+				out.add(new ViewerPose(s.id, s.client, pose, (now - s.poseNanos) / 1_000_000, regionOf(s)));
 			}
 		}
 		return out;

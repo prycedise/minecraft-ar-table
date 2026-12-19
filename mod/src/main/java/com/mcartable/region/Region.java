@@ -38,6 +38,34 @@ public record Region(int originX, int originY, int originZ, int sizeX, int sizeY
 				&& z >= originZ - margin && z < originZ + sizeZ + margin;
 	}
 
+	/** True if every block of section {@code s} is inside the region. */
+	public boolean containsSection(SectionPos s) {
+		int x = s.x() * SECTION_SIZE, y = s.y() * SECTION_SIZE, z = s.z() * SECTION_SIZE;
+		return x >= originX && x + SECTION_SIZE - 1 <= maxX() && y >= originY && y + SECTION_SIZE - 1 <= maxY()
+				&& z >= originZ && z + SECTION_SIZE - 1 <= maxZ();
+	}
+
+	/** True if the region reaches into the 16x16 chunk column at chunk coordinates (cx, cz). */
+	public boolean touchesChunk(int cx, int cz) {
+		return Math.floorDiv(originX, SECTION_SIZE) <= cx && cx <= Math.floorDiv(maxX(), SECTION_SIZE)
+				&& Math.floorDiv(originZ, SECTION_SIZE) <= cz && cz <= Math.floorDiv(maxZ(), SECTION_SIZE);
+	}
+
+	/** Chunk columns (cx, cz) the region touches, packed as {@code (long) cx << 32 | (cz & 0xFFFFFFFFL)}. */
+	public java.util.Set<Long> chunks() {
+		java.util.Set<Long> out = new java.util.HashSet<>();
+		for (int cx = Math.floorDiv(originX, SECTION_SIZE); cx <= Math.floorDiv(maxX(), SECTION_SIZE); cx++) {
+			for (int cz = Math.floorDiv(originZ, SECTION_SIZE); cz <= Math.floorDiv(maxZ(), SECTION_SIZE); cz++) {
+				out.add(packChunk(cx, cz));
+			}
+		}
+		return out;
+	}
+
+	public static long packChunk(int cx, int cz) {
+		return (long) cx << 32 | (cz & 0xFFFFFFFFL);
+	}
+
 	public Region withOrigin(int x, int y, int z) {
 		return new Region(x, y, z, sizeX, sizeY, sizeZ);
 	}

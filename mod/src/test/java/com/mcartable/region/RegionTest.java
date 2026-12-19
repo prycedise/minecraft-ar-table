@@ -67,4 +67,28 @@ class RegionTest {
 		assertEquals(new RegionScanner.Block(0, 0, 1, "minecraft:stone"), visited.get(4));
 		assertEquals(new RegionScanner.Block(0, 1, 0, "minecraft:air"), visited.get(8));
 	}
+
+	@Test
+	void chunksItTouches() {
+		Region r = new Region(-8, 60, 8, 20, 10, 12); // x -8..11, z 8..19
+		assertEquals(java.util.Set.of(Region.packChunk(-1, 0), Region.packChunk(0, 0), Region.packChunk(-1, 1), Region.packChunk(0, 1)),
+				r.chunks());
+		assertTrue(r.touchesChunk(-1, 1));
+		assertFalse(r.touchesChunk(1, 0));
+		long packed = Region.packChunk(-3, -7);
+		assertEquals(-3, (int) (packed >> 32));
+		assertEquals(-7, (int) packed);
+	}
+
+	@Test
+	void limitsCheckSizeAndSlideIntoTheWorld() {
+		RegionLimits limits = new RegionLimits(64, 48, -64, 320);
+		assertEquals(new Region(5, -64, 5, 64, 48, 16), limits.check(new Region(5, -100, 5, 64, 48, 16)).region());
+		assertEquals(new Region(5, 272, 5, 16, 48, 16), limits.check(new Region(5, 300, 5, 16, 48, 16)).region());
+		assertNull(limits.check(new Region(0, 0, 0, 16, 16, 65)).region());
+		assertTrue(limits.check(new Region(0, 0, 0, 16, 49, 16)).problem().contains("48 blocks tall"));
+		assertNotNull(limits.check(new Region(40_000_000, 0, 0, 16, 16, 16)).problem());
+		// a world lower than maxHeight caps the height
+		assertTrue(new RegionLimits(64, 64, 0, 32).check(new Region(0, 0, 0, 16, 40, 16)).problem().contains("32 blocks tall"));
+	}
 }

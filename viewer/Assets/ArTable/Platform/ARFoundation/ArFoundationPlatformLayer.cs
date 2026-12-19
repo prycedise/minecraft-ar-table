@@ -17,8 +17,13 @@ namespace ArTable.Platform.ARFoundation
     /// placing again. The miniature faces away from where you stood when you placed it, so you look
     /// at it from the south (Minecraft north is away from you).
     /// </summary>
-    public sealed class ArFoundationPlatformLayer : MonoBehaviour, IPlatformLayer, IPlatformHud
+    public sealed class ArFoundationPlatformLayer : MonoBehaviour, IPlatformLayer, IPlatformHud, IScalablePlacement
     {
+        public void ScaleBy(float factor)
+        {
+            if (factor > 0f) unitsPerBlock = Mathf.Clamp(unitsPerBlock * factor, minUnitsPerBlock, maxUnitsPerBlock);
+        }
+
         [SerializeField] private ARSession session;
         [SerializeField] private ARRaycastManager raycastManager;
         [SerializeField] private ARPlaneManager planeManager;

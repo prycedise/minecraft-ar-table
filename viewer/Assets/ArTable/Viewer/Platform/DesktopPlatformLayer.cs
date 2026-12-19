@@ -3,8 +3,13 @@ using UnityEngine;
 namespace ArTable.Viewer.Platform
 {
     /// <summary>Editor/desktop stand-in: the miniature sits at the scene origin at one unit per block.</summary>
-    public sealed class DesktopPlatformLayer : MonoBehaviour, IPlatformLayer, IPlatformHud
+    public sealed class DesktopPlatformLayer : MonoBehaviour, IPlatformLayer, IPlatformHud, IScalablePlacement
     {
+        public void ScaleBy(float factor)
+        {
+            if (factor > 0f) unitsPerBlock *= factor;
+        }
+
         public string Hint => null;
         public string ActionLabel => null;
         public void OnAction() { }

@@ -27,7 +27,9 @@ namespace ArTable.Viewer
         [Header("Rendering")]
         [SerializeField] private Material blockMaterial;
         [Tooltip("Section meshes rebuilt per frame at most, to keep frame times steady.")]
-        [SerializeField] private int maxMeshesPerFrame = 8;
+        [SerializeField] private int meshesPerFrameLimit = 24;
+        [Tooltip("Milliseconds per frame spent rebuilding section meshes at most (at least one is rebuilt).")]
+        [SerializeField] private float meshBudgetMs = 5f;
         [Tooltip("Milliseconds per frame spent handling network messages at most.")]
         [SerializeField] private float messageBudgetMs = 4f;
 
@@ -70,6 +72,21 @@ namespace ArTable.Viewer
         private BlockHit? _target;
         private PlayerFigures _players;
         private readonly HashSet<string> _texturesRequested = new HashSet<string>();
+
+        // area: dragging the miniature (in Look mode) and resizing it from the HUD
+        // The server streams a buffer around what is shown (World.Region); the view (World.View) moves inside it
+        // without waiting, and more is fetched (keeping what is loaded) when the view nears the buffer's edge.
+        private const string AreaPrefKey = "artable.area"; // "<server url>|x,y,z,sx,sy,sz" of the view
+        private const int EdgeMargin = 8;    // fetch more when the view comes this close to the loaded edge
+        private Vector3 _rest;          // the part of a drag smaller than a block, shown as a smooth offset
+        private bool _panning;
+        private Vector3 _panStartHand, _smoothHand, _panStartRest;
+        private Region _panStartView;
+        private Region? _desiredView;   // a view waiting for its buffer (resize, reconnect)
+        private Region? _bufferRequested;   // the last buffer asked for, so it is not asked again
+        private float _bufferTimeout;   // when to stop waiting for that answer
+        private string _bufferError;    // the error showing when it was asked
+        private Region? _fitView;       // the view the table scale fits, to keep the footprint when it is resized
 
         public ViewerSession Session => _session;
         public Transform Content => _content;
@@ -142,6 +159,65 @@ namespace ArTable.Viewer
                 if (!Send(ProtocolCodec.TexturesRequest(part))) return;
                 foreach (string s in part) _texturesRequested.Add(s);
             }
+        }
+
+        /// <summary>True if the server lets this viewer move and resize its own area (it sent the password).</summary>
+        public bool CanMoveArea => _session.RegionInfo?.Area != null;
+
+        private const string LockHeightPrefKey = "artable.lockHeight";
+        private bool? _lockHeight;
+
+        /// <summary>When set, dragging the miniature moves it only sideways, never up or down. Remembered.</summary>
+        public bool LockHeight
+        {
+            get => _lockHeight ??= PlayerPrefs.GetInt(LockHeightPrefKey, 0) == 1;
+            set
+            {
+                _lockHeight = value;
+                PlayerPrefs.SetInt(LockHeightPrefKey, value ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+        }
+
+        /// <summary>The part of the world shown on the table; null before the first region arrives.</summary>
+        public Region? View => _session.World.View;
+
+        /// <summary>Goes back to the server's default area and forgets the saved one.</summary>
+        public void ResetArea()
+        {
+            _desiredView = null;
+            _bufferRequested = null;
+            PlayerPrefs.DeleteKey(AreaPrefKey);
+            PlayerPrefs.Save();
+            Send(ProtocolCodec.RegionRequest(null));
+        }
+
+        /// <summary>Grows or shrinks the view by (dx, dy, dz) blocks, within the server's limits.</summary>
+        public void ResizeArea(int dx, int dy, int dz)
+        {
+            AreaInfo a = _session.RegionInfo?.Area;
+            if (a == null || !View.HasValue) return;
+            ChangeView(AreaControl.Resize(_desiredView ?? View.Value, dx, dy, dz, a.MaxWidth, a.MaxHeight));
+        }
+
+        /// <summary>Moves the view by (dx, dy, dz) blocks.</summary>
+        public void MoveArea(int dx, int dy, int dz)
+        {
+            if (CanMoveArea && View.HasValue) ChangeView(AreaControl.Move(_desiredView ?? View.Value, dx, dy, dz));
+        }
+
+        /// <summary>Shows <paramref name="view"/>: at once as far as it is loaded, completely once its buffer arrives.</summary>
+        private void ChangeView(Region view)
+        {
+            _session.World.SetView(view);
+            _desiredView = AreaControl.Inside(view, _session.World.Region.Value) ? (Region?)null : view;
+            SaveView(view);
+        }
+
+        private void SaveView(Region view)
+        {
+            PlayerPrefs.SetString(AreaPrefKey, serverUrl + "|" + AreaControl.Format(view));
+            PlayerPrefs.Save();
         }
 
         /// <summary>The material the miniature is drawn with (also used for inventory icons and figures).</summary>
@@ -222,6 +298,7 @@ namespace ArTable.Viewer
             HotbarPrefs.Load(Tool.Hotbar);
             _session.Log += message => Debug.Log("[AR Table] " + message);
             _session.RegionReset += OnRegionReset;
+            _session.RegionMoved += OnRegionMoved;
         }
 
         private void Update()
@@ -231,9 +308,114 @@ namespace ArTable.Viewer
             _textures.Update(_session.World.Textures); // before meshing, so new slices exist
             RebuildDirtySections();
             ApplyPlacement();
-            _players.Update(_session.Players, _session.World.Region, Camera.main, Time.deltaTime);
+            UpdatePan();
+            _players.Update(_session.Players, _session.World.MeshFrame, _session.World.View, Camera.main, Time.deltaTime);
             SendPose();
             UpdateEditing();
+        }
+
+        /// <summary>
+        /// Look mode: pinching and dragging slides the world under the table like a map, in all three directions
+        /// (lift the hand to see lower down). The view moves live inside the loaded buffer; part blocks slide the
+        /// miniature smoothly. Then fetches more around the view when needed, and keeps the table footprint.
+        /// </summary>
+        private void UpdatePan()
+        {
+            WorldStore world = _session.World;
+            if (!world.View.HasValue)
+            {
+                _panning = false;
+                return;
+            }
+            bool canPan = Tool.Mode == EditTool.ToolMode.Look && CanMoveArea && _content.gameObject.activeSelf;
+            if (canPan && _platform is IGrabSource grab && grab.TryGetGrab(out Vector3 hand))
+            {
+                if (!_panning)
+                {
+                    _panning = true;
+                    _panStartHand = hand;
+                    _smoothHand = hand;
+                    _panStartView = world.View.Value;
+                    _panStartRest = _rest; // a drag started mid-settle carries on from where the miniature is
+                    _desiredView = null;
+                }
+                // hand tracking trembles by a few millimetres: smooth it a little (about 50 ms)
+                _smoothHand = Vector3.Lerp(_smoothHand, hand, 1f - Mathf.Exp(-Time.deltaTime / 0.05f));
+                // this object's local space is block units turned with the table (Content is only shifted)
+                Vector3 drag = transform.InverseTransformVector(_smoothHand - _panStartHand) + _panStartRest;
+                if (LockHeight) drag.y = _panStartRest.y; // only sideways
+                world.SetView(AreaControl.DragView(_panStartView, world.View.Value, world.Region.Value, drag.x, drag.y, drag.z,
+                    out float rx, out float ry, out float rz));
+                _rest = new Vector3(rx, ry, rz);
+            }
+            else
+            {
+                if (_panning)
+                {
+                    _panning = false;
+                    SaveView(world.View.Value);
+                }
+                _rest = Vector3.MoveTowards(_rest, Vector3.zero, 4f * Time.deltaTime); // settle on whole blocks
+            }
+
+            EnsureBuffer();
+            FitTable();
+            _content.localPosition = ContentOffset(world) + _rest;
+        }
+
+        /// <summary>Puts the view's centre on the placement point (meshes are relative to the mesh origin).</summary>
+        private static Vector3 ContentOffset(WorldStore world)
+        {
+            Region v = world.View.Value;
+            var o = world.MeshOrigin;
+            return new Vector3(-v.SizeX / 2f - (v.OriginX - o.X), -(v.OriginY - o.Y), v.SizeZ / 2f + (v.OriginZ - o.Z));
+        }
+
+        /// <summary>
+        /// Asks for the buffer around the (wanted) view when the view nears the loaded edge or does not fit,
+        /// one request at a time, keeping what is loaded.
+        /// </summary>
+        private void EnsureBuffer()
+        {
+            WorldStore world = _session.World;
+            if (!CanMoveArea || !world.Region.HasValue) return;
+            if (_bufferRequested.HasValue)
+            {
+                bool answered = world.Region.Value.Equals(_bufferRequested.Value);
+                bool refused = _session.LastError != _bufferError;
+                if (!answered && !refused && Time.unscaledTime < _bufferTimeout) return; // still waiting
+                if (refused) _desiredView = null;
+            }
+            Region view = _desiredView ?? world.View.Value;
+            Region need = AreaControl.BufferFor(view);
+            if (need.Equals(world.Region.Value) || need.Equals(_bufferRequested)) return; // have it, or the server could not do better
+            if (!AreaControl.NearEdge(view, world.Region.Value, EdgeMargin) && AreaControl.Inside(view, world.Region.Value)) return;
+            if (Send(ProtocolCodec.RegionRequest(need, keep: true)))
+            {
+                _bufferRequested = need;
+                _bufferTimeout = Time.unscaledTime + 3f;
+                _bufferError = _session.LastError;
+            }
+        }
+
+        /// <summary>A bigger or smaller view keeps its footprint on the table: the scale changes instead.</summary>
+        private void FitTable()
+        {
+            Region view = _session.World.View.Value;
+            if (_fitView is Region before && _platform is IScalablePlacement scalable)
+            {
+                float factor = AreaControl.FitScale(before, view);
+                if (factor != 1f) scalable.ScaleBy(factor);
+            }
+            _fitView = view;
+        }
+
+        /// <summary>The area saved for this server, sent in the hello so a reconnect comes back to it.</summary>
+        private Region? SavedArea()
+        {
+            string saved = PlayerPrefs.GetString(AreaPrefKey, "");
+            int bar = saved.LastIndexOf('|');
+            return bar > 0 && saved.Substring(0, bar) == serverUrl ? AreaControl.Parse(saved.Substring(bar + 1)) : null;
         }
 
         /// <summary>
@@ -263,7 +445,7 @@ namespace ArTable.Viewer
             else
             {
                 var (x, y, z) = t.Adjacent;
-                if (!_session.RegionInfo.Region.Contains(x, y, z) || Tool.Block == null) return;
+                if (!_session.World.View.Value.Contains(x, y, z) || Tool.Block == null) return;
                 // aim like a player's click, so the server orients stairs, logs, slabs... as the game would
                 double length = Math.Sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
                 double k = length > 0 ? t.Distance / length : 0;
@@ -283,7 +465,7 @@ namespace ArTable.Viewer
             // Content's local space is the mesher's block space; two points keep the scale in the direction
             Vector3 m0 = _content.InverseTransformPoint(ray.origin);
             Vector3 d = _content.InverseTransformPoint(ray.origin + ray.direction) - m0;
-            Region r = _session.RegionInfo.Region;
+            Region r = _session.World.MeshFrame;
             // mesh -> world: z is negated (see GreedyMesher)
             origin = new double[] { r.OriginX + m0.x, r.OriginY + m0.y, r.OriginZ - m0.z };
             direction = new double[] { d.x, d.y, -d.z };
@@ -312,7 +494,7 @@ namespace ArTable.Viewer
                 _highlight.SetParent(_content, false);
             }
             BlockHit t = _target.Value;
-            Region r = _session.RegionInfo.Region;
+            Region r = _session.World.MeshFrame;
             int bx = t.X, by = t.Y, bz = t.Z;
             Color color = new Color(1f, 1f, 1f, 0.25f);
             if (Tool.Mode == EditTool.ToolMode.Break) color = new Color(1f, 0.2f, 0.2f, 0.45f);
@@ -346,7 +528,7 @@ namespace ArTable.Viewer
             Vector3 f = _content.InverseTransformDirection(device.forward);
             float metresPerBlock = _content.lossyScale.x;
             double headSize = metresPerBlock > 1e-6f ? headWidthMetres / metresPerBlock : 0;
-            DevicePose pose = TableMapping.ToWorld(_session.RegionInfo.Region, m.x, m.y, m.z, f.x, f.y, f.z, headSize);
+            DevicePose pose = TableMapping.ToWorld(_session.World.MeshFrame, m.x, m.y, m.z, f.x, f.y, f.z, headSize);
             LastPose = pose;
             _poseSend = _connection.SendAsync(ProtocolCodec.PoseMessage(pose));
         }
@@ -388,7 +570,11 @@ namespace ArTable.Viewer
             }
             _connection = new WebSocketConnection(uri);
             _texturesRequested.Clear(); // a new connection: the server has forgotten what it sent
-            _ = _connection.ConnectAsync(ViewerSession.HelloMessage("unity-" + _platform.DisplayName.ToLowerInvariant(), _token),
+            // come back to the saved view: ask for its buffer, and show the view once it arrives
+            _desiredView = string.IsNullOrEmpty(_token) ? null : SavedArea();
+            _bufferRequested = null;
+            Region? area = _desiredView.HasValue ? AreaControl.BufferFor(_desiredView.Value) : (Region?)null;
+            _ = _connection.ConnectAsync(ViewerSession.HelloMessage("unity-" + _platform.DisplayName.ToLowerInvariant(), _token, area),
                 TimeSpan.FromSeconds(5));
         }
 
@@ -411,17 +597,52 @@ namespace ArTable.Viewer
             _sectionObjects.Clear();
             _sectionTriangles.Clear();
             _triangles = 0;
-            // Mesh coordinates start at the region's minimum corner with Z negated (see GreedyMesher),
-            // so the region spans x 0..sx and z -sz..0. Centre it on the placement point.
-            Region r = info.Region;
-            _content.localPosition = new Vector3(-r.SizeX / 2f, 0f, r.SizeZ / 2f);
+            _rest = Vector3.zero;
+            _bufferRequested = null;
+            ShowWantedView();
             RegionChanged?.Invoke();
         }
 
+        /// <summary>The loaded region moved keeping what is still inside it: only the dropped sections go.</summary>
+        private void OnRegionMoved(RegionInfo info, List<SectionPos> removed)
+        {
+            foreach (SectionPos pos in removed)
+            {
+                if (_sectionObjects.TryGetValue(pos, out MeshFilter mf) && mf != null)
+                {
+                    Destroy(mf.sharedMesh);
+                    Destroy(mf.gameObject);
+                }
+                _sectionObjects.Remove(pos);
+                if (_sectionTriangles.TryGetValue(pos, out int t)) _triangles -= t;
+                _sectionTriangles.Remove(pos);
+            }
+            ShowWantedView();
+            RegionChanged?.Invoke();
+        }
+
+        /// <summary>A view that was waiting for its buffer is shown as soon as the loaded region holds it.</summary>
+        private void ShowWantedView()
+        {
+            if (_desiredView is Region wanted && !_panning)
+            {
+                _session.World.SetView(wanted); // moved inside what is loaded if the server could not load it all
+                if (AreaControl.Inside(wanted, _session.World.Region.Value)) _desiredView = null;
+            }
+        }
+
+        /// <summary>
+        /// Rebuilds dirty section meshes within a time budget (at least one a frame), sections in view first,
+        /// so dragging the view stays smooth while its edges catch up.
+        /// </summary>
         private void RebuildDirtySections()
         {
-            foreach (SectionPos pos in _session.World.TakeDirty(maxMeshesPerFrame))
+            _stopwatch.Restart();
+            int built = 0;
+            while ((built == 0 || (_stopwatch.Elapsed.TotalMilliseconds < meshBudgetMs && built < meshesPerFrameLimit)) &&
+                   _session.World.TryTakeDirty(out SectionPos pos))
             {
+                built++;
                 _mesher.Build(_session.World, pos, _buffers);
                 _sectionObjects.TryGetValue(pos, out MeshFilter filter);
                 if (_sectionTriangles.TryGetValue(pos, out int previous)) _triangles -= previous;
@@ -442,7 +663,6 @@ namespace ArTable.Viewer
                 _triangles += _buffers.TriangleCount;
             }
         }
-
         private MeshFilter CreateSectionObject(SectionPos pos)
         {
             var go = new GameObject($"Section {pos}");

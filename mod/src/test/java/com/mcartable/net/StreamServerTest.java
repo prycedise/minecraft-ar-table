@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.mcartable.protocol.Protocol;
 import com.mcartable.protocol.SectionSnapshot;
 import com.mcartable.region.Region;
+import com.mcartable.region.RegionLimits;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 import org.junit.jupiter.api.AfterEach;
@@ -38,12 +39,14 @@ class StreamServerTest {
 		@Override public String stateAt(int x, int y, int z) {
 			return world.getOrDefault(key(x, y, z), y < 64 ? "minecraft:stone" : "minecraft:air");
 		}
-		@Override public String applyEdit(Protocol.Edit edit) {
+		@Override public String applyEdit(Protocol.Edit edit, Region area) {
 			edits.add(edit);
 			return edit.y() > 1000 ? "too high" : null;
 		}
 		@Override public List<Protocol.CatalogTab> catalog() { return catalog; }
+		@Override public void watchedRegionsChanged(List<Region> regions) { watched = regions; }
 	};
+	private volatile List<Region> watched = List.of();
 	/** Empty in most tests, so no catalog message follows the snapshot. */
 	private volatile List<Protocol.CatalogTab> catalog = List.of();
 
@@ -154,22 +157,23 @@ class StreamServerTest {
 		receiveFullState(a, new HashMap<>());
 
 		List<Protocol.PlayerInfo> steve = List.of(new Protocol.PlayerInfo("id-1", "Steve", 1.5, 64, 10.25, 90, 80, 10, false));
-		serverThread.submit(() -> server.broadcastEntities(steve)).get();
+		serverThread.submit(() -> server.broadcastEntities(steve, 2)).get();
 		assertEquals("Steve", Protocol.parseEntities(a.next()).get(0).name());
 		// the same list again is not resent: the next message a sees is the block update
-		serverThread.submit(() -> server.broadcastEntities(steve)).get();
+		serverThread.submit(() -> server.broadcastEntities(steve, 2)).get();
 		serverThread.submit(() -> server.broadcastBlockUpdates(List.of(new Protocol.BlockChange(0, 61, 9, "minecraft:dirt")))).get();
 		assertEquals(Protocol.BLOCK_UPDATE, Protocol.type(a.next()));
 
-		// a viewer joining later gets the current players right after its snapshot
+		// a viewer joining later gets the current players with the next update, even though they did not change
 		Client b = connect();
 		b.send(Protocol.clientHello("b"));
 		b.next();
 		receiveFullState(b, new HashMap<>());
+		serverThread.submit(() -> server.broadcastEntities(steve, 2)).get();
 		assertEquals(steve.get(0).id(), Protocol.parseEntities(b.next()).get(0).id());
 
 		// an empty list is sent once when everyone leaves
-		serverThread.submit(() -> server.broadcastEntities(List.of())).get();
+		serverThread.submit(() -> server.broadcastEntities(List.of(), 2)).get();
 		assertTrue(Protocol.parseEntities(a.next()).isEmpty());
 		assertTrue(Protocol.parseEntities(b.next()).isEmpty());
 		a.closeBlocking();
@@ -254,6 +258,128 @@ class StreamServerTest {
 		assertTrue(c.isOpen());
 		assertTrue(server.viewerPoses().isEmpty());
 		c.closeBlocking();
+	}
+
+	@Test
+	void eachViewerMovesItsOwnArea() throws Exception {
+		server.setViewerToken("pw");
+		server.setRegionLimits(new RegionLimits(64, 64, -64, 320));
+		Client a = connect();
+		a.send(Protocol.clientHello("a", "pw"));
+		a.next();
+		Protocol.RegionInfo first = receiveFullState(a, new HashMap<>());
+		assertEquals(new Protocol.Area(false, 64, 64), first.area());
+		Client b = connect(); // watch only: no area controls
+		b.send(Protocol.clientHello("b"));
+		b.next();
+		assertNull(receiveFullState(b, new HashMap<>()).area());
+
+		// a moves and grows its own area; it is slid down to stay under the build limit
+		a.send(Protocol.regionRequest(new Region(200, 310, -40, 48, 16, 40)));
+		Protocol.RegionInfo moved = receiveFullState(a, new HashMap<>());
+		assertEquals(new Region(200, 304, -40, 48, 16, 40), moved.region());
+		assertTrue(moved.area().own());
+		waitFor(() -> watched.size() == 2, "both areas watched");
+
+		// block changes go only to the viewer whose area holds them
+		serverThread.submit(() -> server.broadcastBlockUpdates(List.of(
+				new Protocol.BlockChange(210, 305, -30, "minecraft:glass"),
+				new Protocol.BlockChange(0, 61, 9, "minecraft:dirt")))).get();
+		assertEquals(210, Protocol.parseBlockUpdate(a.next()).get(0).x());
+		List<Protocol.BlockChange> forB = Protocol.parseBlockUpdate(b.next());
+		assertEquals(1, forB.size());
+		assertEquals(0, forB.get(0).x());
+
+		// too big, and not allowed without the password
+		a.send(Protocol.regionRequest(new Region(0, 0, 0, 65, 16, 16)));
+		assertTrue(Protocol.parseError(a.next()).contains("64 blocks wide"));
+		b.send(Protocol.regionRequest(new Region(0, 0, 0, 16, 16, 16)));
+		assertTrue(Protocol.parseError(b.next()).contains("password"));
+
+		// back to the default area, then the old area is no longer watched
+		a.send(Protocol.regionRequest(null));
+		assertEquals(region, receiveFullState(a, new HashMap<>()).region());
+		waitFor(() -> watched.equals(List.of(region)), "only the default area watched");
+		a.closeBlocking();
+		b.closeBlocking();
+		waitFor(() -> watched.isEmpty(), "nothing watched once everyone left");
+	}
+
+	@Test
+	void keepingMoveSendsOnlyChangedSections() throws Exception {
+		server.setViewerToken("pw");
+		server.setRegionLimits(new RegionLimits(16, 16, -64, 320, RegionLimits.VIEWER_BUFFER));
+		Region aligned = new Region(0, 48, 0, 32, 32, 32); // 2x2x2 sections, bigger than 16 thanks to the buffer
+		Client c = connect();
+		c.send(Protocol.clientHello("c", "pw", aligned));
+		c.next();
+		assertEquals(aligned, receiveFullState(c, new HashMap<>()).region());
+
+		// one section east: only the new column of 2x2 sections comes
+		Region moved = aligned.withOrigin(16, 48, 0);
+		c.send(Protocol.regionRequest(moved, true));
+		Protocol.RegionInfo info = Protocol.parseRegionInfo(c.next());
+		assertTrue(info.keep());
+		assertEquals(moved, info.region());
+		assertEquals(4, info.sectionCount());
+		for (int i = 0; i < 4; i++) {
+			assertEquals(2, Protocol.parseSectionSnapshot(c.next()).x());
+		}
+		// beyond the buffer is refused
+		c.send(Protocol.regionRequest(new Region(0, 0, 0, 16 + RegionLimits.VIEWER_BUFFER + 1, 16, 16), true));
+		assertTrue(Protocol.parseError(c.next()).contains("16 blocks wide"));
+		c.closeBlocking();
+	}
+
+	@Test
+	void helloCanAskForTheLastArea() throws Exception {
+		server.setViewerToken("pw");
+		server.setRegionLimits(new RegionLimits(64, 64, -64, 320));
+		Region last = new Region(500, 70, 500, 32, 32, 32);
+		Client c = connect();
+		c.send(Protocol.clientHello("c", "pw", last));
+		c.next();
+		assertEquals(last, receiveFullState(c, new HashMap<>()).region());
+		c.closeBlocking();
+
+		// one that is no longer allowed falls back to the default area
+		server.setRegionLimits(new RegionLimits(16, 64, -64, 320));
+		Client d = connect();
+		d.send(Protocol.clientHello("d", "pw", last));
+		d.next();
+		assertEquals(region, receiveFullState(d, new HashMap<>()).region());
+		d.closeBlocking();
+	}
+
+	@Test
+	void chunkResendAndPlayersPerArea() throws Exception {
+		Client c = connect();
+		c.send(Protocol.clientHello("c"));
+		c.next();
+		receiveFullState(c, new HashMap<>());
+		// region x -8..11, z 8..19: chunk (0, 0) holds sections x 0, z 0 at y 3 (48..63) and y 4 (64..79)
+		serverThread.submit(() -> server.resendChunk(0, 0)).get();
+		assertEquals(0, Protocol.parseSectionSnapshot(c.next()).x());
+		assertEquals(0, Protocol.parseSectionSnapshot(c.next()).z());
+		serverThread.submit(() -> server.resendChunk(5, 5)).get(); // not in the area: nothing
+
+		List<Protocol.PlayerInfo> players = List.of(
+				new Protocol.PlayerInfo("near", "Alex", 13, 64, 10, 0, 0, 0, false),
+				new Protocol.PlayerInfo("far", "Steve", 40, 64, 10, 0, 0, 0, false));
+		serverThread.submit(() -> server.broadcastEntities(players, 2)).get();
+		List<Protocol.PlayerInfo> seen = Protocol.parseEntities(c.next());
+		assertEquals(List.of("near"), seen.stream().map(Protocol.PlayerInfo::id).toList());
+		c.closeBlocking();
+	}
+
+	private static void waitFor(java.util.function.BooleanSupplier condition, String what) throws InterruptedException {
+		long deadline = System.currentTimeMillis() + 5000;
+		while (!condition.getAsBoolean()) {
+			if (System.currentTimeMillis() > deadline) {
+				fail("timed out: " + what);
+			}
+			Thread.sleep(10);
+		}
 	}
 
 	/** Polls until there are {@code count} poses and one matches {@code condition}. */

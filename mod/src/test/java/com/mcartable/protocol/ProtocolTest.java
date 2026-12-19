@@ -121,6 +121,25 @@ class ProtocolTest {
 	}
 
 	@Test
+	void areaMessagesRoundTrip() throws Exception {
+		Region area = new Region(-40, 60, 100, 48, 32, 64);
+		assertEquals(area, Protocol.parseRegionRequest(Protocol.parse(Protocol.regionRequest(area))));
+		assertNull(Protocol.parseRegionRequest(Protocol.parse(Protocol.regionRequest(null))));
+		assertThrows(ProtocolException.class, () -> Protocol.parseRegionRequest(Protocol.parse(
+				"{\"type\":\"region_request\",\"origin\":{\"x\":0,\"y\":0,\"z\":0},\"size\":{\"x\":0,\"y\":16,\"z\":16}}")));
+
+		assertEquals(area, Protocol.parseClientHello(Protocol.parse(Protocol.clientHello("q", "pw", area))).region());
+		assertNull(Protocol.parseClientHello(Protocol.parse(Protocol.clientHello("q", "pw"))).region());
+
+		Protocol.RegionInfo info = new Protocol.RegionInfo("minecraft:overworld", area, "26.4.1", 48, new Protocol.Area(true, 64, 48));
+		assertEquals(info, Protocol.parseRegionInfo(Protocol.parse(Protocol.regionInfo(info))));
+		Protocol.RegionInfo kept = new Protocol.RegionInfo("minecraft:overworld", area, "26.4.1", 3, null, true);
+		assertEquals(kept, Protocol.parseRegionInfo(Protocol.parse(Protocol.regionInfo(kept))));
+		assertTrue(Protocol.regionRequestKeeps(Protocol.parse(Protocol.regionRequest(area, true))));
+		assertFalse(Protocol.regionRequestKeeps(Protocol.parse(Protocol.regionRequest(area))));
+	}
+
+	@Test
 	void placementRoundTripAndChecks() throws Exception {
 		Protocol.Edit e = new Protocol.Edit(Protocol.PLACE, 4, 65, -2, "minecraft:oak_stairs",
 				new Protocol.Placement("north", 4.25, 65.75, -1.0, 170f, 35f));

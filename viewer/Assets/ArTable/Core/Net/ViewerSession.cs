@@ -27,9 +27,12 @@ namespace ArTable.Core.Net
 
         /// <summary>Raised when a new region starts; carries the sections that no longer exist.</summary>
         public event Action<RegionInfo, List<SectionPos>> RegionReset;
+        /// <summary>Raised when the loaded region moves keeping what is still inside it; carries the sections dropped.</summary>
+        public event Action<RegionInfo, List<SectionPos>> RegionMoved;
         public event Action<string> Log;
 
-        public static string HelloMessage(string clientName, string token = null) => ProtocolCodec.ClientHello(clientName, token);
+        public static string HelloMessage(string clientName, string token = null, Region? area = null) =>
+            ProtocolCodec.ClientHello(clientName, token, area);
 
         /// <summary>Handles one text frame. Returns false if the message was rejected.</summary>
         public bool Handle(string text)
@@ -48,6 +51,11 @@ namespace ArTable.Core.Net
                     case ProtocolCodec.RegionInfoType:
                         RegionInfo = ProtocolCodec.ParseRegionInfo(msg);
                         SectionsReceived = 0;
+                        if (RegionInfo.Keep && World.Region.HasValue)
+                        {
+                            RegionMoved?.Invoke(RegionInfo, World.Move(RegionInfo.Region));
+                            break;
+                        }
                         Players = new List<PlayerInfo>(); // the server sends them again after the snapshot
                         PlayersVersion++;
                         var removed = World.Reset(RegionInfo.Region);
@@ -58,8 +66,8 @@ namespace ArTable.Core.Net
                         if (RegionInfo == null)
                             throw new ProtocolException("section_snapshot before region_info");
                         World.ApplySnapshot(ProtocolCodec.ParseSectionSnapshot(msg));
-                        SectionsReceived++;
-                        if (SectionsReceived == RegionInfo.SectionCount)
+                        // after the snapshot, sections come again when a chunk that was not loaded yet loads
+                        if (SectionsReceived < RegionInfo.SectionCount && ++SectionsReceived == RegionInfo.SectionCount)
                             Log?.Invoke($"Snapshot complete: {SectionsReceived} sections, {World.Registry.Count} block states");
                         break;
                     case ProtocolCodec.BlockUpdateType:
