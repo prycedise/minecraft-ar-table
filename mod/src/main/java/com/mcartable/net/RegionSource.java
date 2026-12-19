@@ -1,5 +1,6 @@
 package com.mcartable.net;
 
+import com.mcartable.protocol.Protocol;
 import com.mcartable.region.Region;
 import com.mcartable.region.RegionScanner;
 
@@ -11,4 +12,9 @@ public interface RegionSource extends RegionScanner.BlockReader {
 	String dimension();
 
 	Region region();
+
+	/** Applies a viewer's edit. Returns null if it was applied, otherwise why not (sent back to the viewer). */
+	default String applyEdit(Protocol.Edit edit) {
+		return "edits are not supported";
+	}
 }

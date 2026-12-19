@@ -12,7 +12,8 @@ class ProtocolTest {
 	@Test
 	void helloRoundTrip() throws Exception {
 		Protocol.ClientHello c = Protocol.parseClientHello(Protocol.parse(Protocol.clientHello("phone")));
-		assertEquals(new Protocol.ClientHello(0, "phone"), c);
+		assertEquals(new Protocol.ClientHello(0, "phone", ""), c);
+		assertEquals("secret", Protocol.parseClientHello(Protocol.parse(Protocol.clientHello("quest", "secret"))).token());
 
 		Protocol.ServerHello s = Protocol.parseServerHello(Protocol.parse(Protocol.serverHello("artable 0.1", "26.4.1")));
 		assertEquals(new Protocol.ServerHello(0, "artable 0.1", "26.4.1"), s);
@@ -75,6 +76,23 @@ class ProtocolTest {
 				"{\"type\":\"pose\",\"position\":{\"x\":0,\"y\":1e999,\"z\":0},\"yaw\":0,\"pitch\":0}")));
 		assertThrows(ProtocolException.class, () -> Protocol.parsePose(Protocol.parse(
 				"{\"type\":\"pose\",\"position\":{\"x\":0,\"y\":0,\"z\":0},\"yaw\":0,\"pitch\":0,\"headSize\":-1}")));
+	}
+
+	@Test
+	void editRoundTrip() throws Exception {
+		Protocol.Edit place = new Protocol.Edit(Protocol.PLACE, 1, 65, -2, "minecraft:stone");
+		assertEquals(place, Protocol.parseEdit(Protocol.parse(Protocol.edit(place))));
+		Protocol.Edit brk = new Protocol.Edit(Protocol.BREAK, 1, 65, -2, null);
+		assertEquals(brk, Protocol.parseEdit(Protocol.parse(Protocol.edit(brk))));
+		// break ignores a state if one is sent
+		assertNull(Protocol.parseEdit(Protocol.parse("{\"type\":\"edit\",\"action\":\"break\",\"x\":0,\"y\":0,\"z\":0,\"state\":\"minecraft:tnt\"}")).state());
+	}
+
+	@Test
+	void rejectsBadEdits() {
+		assertThrows(ProtocolException.class, () -> Protocol.parseEdit(Protocol.parse("{\"type\":\"edit\",\"action\":\"explode\",\"x\":0,\"y\":0,\"z\":0}")));
+		assertThrows(ProtocolException.class, () -> Protocol.parseEdit(Protocol.parse("{\"type\":\"edit\",\"action\":\"place\",\"x\":0,\"y\":0,\"z\":0}")));
+		assertThrows(ProtocolException.class, () -> Protocol.parseEdit(Protocol.parse("{\"type\":\"edit\",\"action\":\"break\",\"x\":0.5,\"y\":0,\"z\":0}")));
 	}
 
 	@Test

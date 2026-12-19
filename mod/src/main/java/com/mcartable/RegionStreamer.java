@@ -5,6 +5,7 @@ import com.mcartable.net.RegionSource;
 import com.mcartable.net.StreamServer;
 import com.mcartable.protocol.Protocol;
 import com.mcartable.region.Region;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -14,6 +15,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
@@ -47,6 +49,7 @@ public final class RegionStreamer implements RegionSource {
 		this.heads = config.headEnabled ? new HeadManager(config.headPolicy(), config.headSkin, config.headYawOffset) : null;
 		this.streamServer = new StreamServer(new InetSocketAddress(config.bindAddress, config.port), server,
 				this, "artable " + modVersion, minecraftVersion);
+		this.streamServer.setViewerToken(config.viewerToken);
 	}
 
 	/** Starts the WebSocket server. Returns null (and logs) if it could not bind. */
@@ -167,5 +170,53 @@ public final class RegionStreamer implements RegionSource {
 	@Override
 	public String stateAt(int x, int y, int z) {
 		return BlockStateParser.serialize(level.getBlockState(cursor.set(x, y, z)));
+	}
+
+	/** Applies a viewer's break or place after checking it. Server thread. */
+	@Override
+	public String applyEdit(Protocol.Edit edit) {
+		if (!region.contains(edit.x(), edit.y(), edit.z())) {
+			return "outside the region";
+		}
+		BlockPos pos = new BlockPos(edit.x(), edit.y(), edit.z());
+		if (!level.isLoaded(pos)) {
+			return "that part of the world is not loaded";
+		}
+		BlockState current = level.getBlockState(pos);
+		if (Protocol.BREAK.equals(edit.action())) {
+			if (current.isAir()) {
+				return null;
+			}
+			if (denied(current)) {
+				return blockId(current) + " cannot be broken from the table";
+			}
+			level.destroyBlock(pos, false);
+			return null;
+		}
+		BlockState state;
+		try {
+			state = BlockStateParser.parseForBlock(level.registryAccess().lookupOrThrow(Registries.BLOCK), edit.state(), false).blockState();
+		} catch (CommandSyntaxException e) {
+			return "unknown block state '" + edit.state() + "'";
+		}
+		if (denied(state)) {
+			return blockId(state) + " cannot be placed from the table";
+		}
+		if (!current.canBeReplaced()) {
+			return "there is already a block there";
+		}
+		level.setBlock(pos, state, 3); // 3 = update neighbours and send to clients
+		return null;
+	}
+
+	private boolean denied(BlockState state) {
+		return config.editDeniedBlocks.contains(blockId(state));
+	}
+
+	/** "minecraft:oak_stairs[facing=north,...]" -> "minecraft:oak_stairs" */
+	private static String blockId(BlockState state) {
+		String s = BlockStateParser.serialize(state);
+		int bracket = s.indexOf('[');
+		return bracket < 0 ? s : s.substring(0, bracket);
 	}
 }

@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Drives the real WebSocket server over a socket with a fake world. */
 class StreamServerTest {
 	private final Map<Long, String> world = new HashMap<>();
+	private final List<Protocol.Edit> edits = new java.util.concurrent.CopyOnWriteArrayList<>();
 	private volatile Region region = new Region(-8, 60, 8, 20, 10, 12);
 	private final ExecutorService serverThread = Executors.newSingleThreadExecutor();
 	private StreamServer server;
@@ -36,6 +37,10 @@ class StreamServerTest {
 		@Override public Region region() { return region; }
 		@Override public String stateAt(int x, int y, int z) {
 			return world.getOrDefault(key(x, y, z), y < 64 ? "minecraft:stone" : "minecraft:air");
+		}
+		@Override public String applyEdit(Protocol.Edit edit) {
+			edits.add(edit);
+			return edit.y() > 1000 ? "too high" : null;
 		}
 	};
 
@@ -208,6 +213,40 @@ class StreamServerTest {
 		}
 		fail("poses never arrived: " + server.viewerPoses());
 		return List.of();
+	}
+
+	@Test
+	void editsNeedThePassword() throws Exception {
+		Protocol.Edit place = new Protocol.Edit(Protocol.PLACE, 0, 65, 10, "minecraft:stone");
+
+		// no password configured: editing is off for everyone
+		Client off = connect();
+		off.send(Protocol.clientHello("junit", "anything"));
+		off.next();
+		receiveFullState(off, new HashMap<>());
+		off.send(Protocol.edit(place));
+		assertTrue(Protocol.parseError(off.next()).contains("editing is off"));
+		off.closeBlocking();
+
+		server.setViewerToken("letmein");
+		Client wrong = connect();
+		wrong.send(Protocol.clientHello("junit", "nope"));
+		wrong.next();
+		receiveFullState(wrong, new HashMap<>());
+		wrong.send(Protocol.edit(place));
+		assertTrue(Protocol.parseError(wrong.next()).contains("password"));
+		wrong.closeBlocking();
+		assertTrue(edits.isEmpty());
+
+		Client right = connect();
+		right.send(Protocol.clientHello("junit", "letmein"));
+		right.next();
+		receiveFullState(right, new HashMap<>());
+		right.send(Protocol.edit(place));
+		right.send(Protocol.edit(new Protocol.Edit(Protocol.BREAK, 0, 2000, 10, null)));
+		assertTrue(Protocol.parseError(right.next()).contains("too high")); // refusals come back
+		assertEquals(List.of(place, new Protocol.Edit(Protocol.BREAK, 0, 2000, 10, null)), edits);
+		right.closeBlocking();
 	}
 
 	@Test

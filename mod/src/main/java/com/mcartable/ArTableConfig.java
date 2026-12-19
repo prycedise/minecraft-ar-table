@@ -29,6 +29,19 @@ public final class ArTableConfig {
 	public String bindAddress = "0.0.0.0";
 	public int port = 8765;
 
+	/**
+	 * Password a viewer must send to break and place blocks. Empty (the default) turns editing off;
+	 * viewers can always watch. Anyone on the network who knows it can edit the region.
+	 */
+	public String viewerToken = "";
+	/** Blocks viewers may not place or break. */
+	public java.util.List<String> editDeniedBlocks = new java.util.ArrayList<>(java.util.List.of(
+			"minecraft:bedrock", "minecraft:barrier", "minecraft:light", "minecraft:command_block",
+			"minecraft:chain_command_block", "minecraft:repeating_command_block", "minecraft:structure_block",
+			"minecraft:structure_void", "minecraft:jigsaw", "minecraft:test_block", "minecraft:test_instance_block",
+			"minecraft:spawner", "minecraft:trial_spawner", "minecraft:vault", "minecraft:end_portal",
+			"minecraft:end_portal_frame", "minecraft:end_gateway", "minecraft:nether_portal", "minecraft:tnt"));
+
 	/** Show a floating player head where each viewer's device is. */
 	public boolean headEnabled = true;
 	/** Player name whose skin the head wears; empty for the default head. */

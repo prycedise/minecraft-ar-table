@@ -36,12 +36,16 @@ public class StreamServer extends WebSocketServer {
 	private final String minecraftVersion;
 	private final CountDownLatch started = new CountDownLatch(1);
 	private final AtomicInteger nextViewerId = new AtomicInteger(1);
+	/** Viewer password for edits; empty means nobody may edit. */
+	private volatile String viewerToken = "";
 	private volatile Exception startError;
 
 	/** Per-connection state, stored as the connection's attachment. */
 	private static final class Session {
 		final int id;
 		volatile String client;
+		/** True if the viewer's hello carried the right password. */
+		volatile boolean canEdit;
 		/** Latest pose from the viewer and when it arrived ({@link System#nanoTime()}); null until the first one. */
 		volatile Protocol.Pose pose;
 		volatile long poseNanos;
@@ -139,7 +143,7 @@ public class StreamServer extends WebSocketServer {
 					conn.send(Protocol.error("bad pose: " + e.getMessage()));
 				}
 			}
-			case Protocol.EDIT -> LOGGER.debug("Ignoring '{}' from {}: not implemented yet", type, session.client);
+			case Protocol.EDIT -> handleEdit(conn, session, msg);
 			case Protocol.HELLO -> conn.send(Protocol.error("already said hello"));
 			default -> conn.send(Protocol.error("unknown message type '" + type + "'"));
 		}
@@ -160,13 +164,47 @@ public class StreamServer extends WebSocketServer {
 			return;
 		}
 		session.client = hello.client();
-		LOGGER.info("Viewer '{}' said hello from {}", hello.client(), conn.getRemoteSocketAddress());
+		session.canEdit = !viewerToken.isEmpty() && constantTimeEquals(viewerToken, hello.token());
+		LOGGER.info("Viewer '{}' said hello from {}{}", hello.client(), conn.getRemoteSocketAddress(),
+				session.canEdit ? " (may edit)" : hello.token().isEmpty() ? "" : " (wrong password, watch only)");
 		conn.send(Protocol.serverHello(serverName, minecraftVersion));
 		serverThread.execute(() -> {
 			if (conn.isOpen()) {
 				sendAll(List.of(conn), buildFullState());
 			}
 		});
+	}
+
+	private void handleEdit(WebSocket conn, Session session, JsonObject msg) {
+		if (!session.canEdit) {
+			conn.send(Protocol.error(viewerToken.isEmpty()
+					? "editing is off: set viewerToken in config/artable.json"
+					: "editing needs the viewer password"));
+			return;
+		}
+		Protocol.Edit edit;
+		try {
+			edit = Protocol.parseEdit(msg);
+		} catch (ProtocolException e) {
+			conn.send(Protocol.error("bad edit: " + e.getMessage()));
+			return;
+		}
+		serverThread.execute(() -> {
+			String problem = source.applyEdit(edit);
+			if (problem != null && conn.isOpen()) {
+				conn.send(Protocol.error("edit refused: " + problem));
+			}
+		});
+	}
+
+	/** Sets the viewer password; viewers that send it in their hello may edit. Empty turns editing off. */
+	public void setViewerToken(String token) {
+		viewerToken = token == null ? "" : token;
+	}
+
+	private static boolean constantTimeEquals(String a, String b) {
+		return java.security.MessageDigest.isEqual(a.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+				b.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 	}
 
 	/** Region info plus every section. Must run on the server thread. */

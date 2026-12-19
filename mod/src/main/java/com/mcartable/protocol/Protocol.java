@@ -30,7 +30,14 @@ public final class Protocol {
 
 	private Protocol() {}
 
-	public record ClientHello(int protocol, String client) {}
+	/** {@code token} is the viewer password; empty when the viewer sent none (it can then only watch). */
+	public record ClientHello(int protocol, String client, String token) {}
+
+	public static final String BREAK = "break";
+	public static final String PLACE = "place";
+
+	/** A block edit from a viewer. {@code state} is only used by {@code place} (null for {@code break}). */
+	public record Edit(String action, int x, int y, int z, String state) {}
 
 	public record ServerHello(int protocol, String server, String minecraft) {}
 
@@ -48,9 +55,28 @@ public final class Protocol {
 	// ---- encoding ----
 
 	public static String clientHello(String client) {
+		return clientHello(client, "");
+	}
+
+	public static String clientHello(String client, String token) {
 		JsonObject o = message(HELLO);
 		o.addProperty("protocol", VERSION);
 		o.addProperty("client", client);
+		if (token != null && !token.isEmpty()) {
+			o.addProperty("token", token);
+		}
+		return GSON.toJson(o);
+	}
+
+	public static String edit(Edit e) {
+		JsonObject o = message(EDIT);
+		o.addProperty("action", e.action());
+		o.addProperty("x", e.x());
+		o.addProperty("y", e.y());
+		o.addProperty("z", e.z());
+		if (e.state() != null) {
+			o.addProperty("state", e.state());
+		}
 		return GSON.toJson(o);
 	}
 
@@ -144,7 +170,8 @@ public final class Protocol {
 
 	public static ClientHello parseClientHello(JsonObject o) throws ProtocolException {
 		expectType(o, HELLO);
-		return new ClientHello(integer(o, "protocol"), o.has("client") ? string(o, "client") : "unknown");
+		return new ClientHello(integer(o, "protocol"), o.has("client") ? string(o, "client") : "unknown",
+				o.has("token") ? string(o, "token") : "");
 	}
 
 	public static ServerHello parseServerHello(JsonObject o) throws ProtocolException {
@@ -212,6 +239,17 @@ public final class Protocol {
 		yaw = ((yaw % 360) + 540) % 360 - 180;
 		pitch = Math.max(-90, Math.min(90, pitch));
 		return new Pose(number(p, "x"), number(p, "y"), number(p, "z"), (float) yaw, (float) pitch, headSize);
+	}
+
+	public static Edit parseEdit(JsonObject o) throws ProtocolException {
+		expectType(o, EDIT);
+		String action = string(o, "action");
+		int x = integer(o, "x"), y = integer(o, "y"), z = integer(o, "z");
+		return switch (action) {
+			case BREAK -> new Edit(BREAK, x, y, z, null);
+			case PLACE -> new Edit(PLACE, x, y, z, string(o, "state"));
+			default -> throw new ProtocolException("'action' must be 'break' or 'place'");
+		};
 	}
 
 	public static String parseError(JsonObject o) throws ProtocolException {

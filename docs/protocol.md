@@ -93,8 +93,10 @@ Other players' positions in world coordinates. Not sent yet.
 
 ### `hello`
 ```json
-{"type": "hello", "protocol": 0, "client": "android-viewer"}
+{"type": "hello", "protocol": 0, "client": "android-viewer", "token": "secret"}
 ```
+`token` (optional) is the viewer password, `viewerToken` in `config/artable.json`. Without it, or with the
+wrong one, the viewer can watch but not edit.
 
 ### `pose`
 ```json
@@ -113,12 +115,19 @@ The server shows one floating player head per viewer at the pose. Poses far from
 (`headMaxDistance` blocks in `config/artable.json`) are ignored. The head is removed when the viewer
 disconnects or stops sending poses for `headTimeoutSeconds`.
 
-### `edit` (planned, milestone 6)
-`{"action": "break" | "place", "x", "y", "z", "state"}`. Accepted and ignored for now. When implemented,
-the server will check that the position is inside the region and the block is permitted.
+### `edit`
+```json
+{"type": "edit", "action": "place", "x": 190, "y": 70, "z": 200, "state": "minecraft:oak_planks"}
+{"type": "edit", "action": "break", "x": 190, "y": 70, "z": 200}
+```
+Breaks or places one block, in world coordinates. `state` is required for `place` and ignored for `break`.
+The server applies it only if the viewer sent the right `token` in its `hello` (editing is off while
+`viewerToken` is empty), the position is inside the region, the block is not in `editDeniedBlocks`, and,
+for `place`, the target is air or replaceable. A refused edit gets an `error` reply; an applied one comes
+back to every viewer as a normal `block_update`.
 
 ## Security note
 
-The server has no authentication yet. With the default `bindAddress` of `0.0.0.0`, anyone on the same
-network can connect and read the region. Set `bindAddress` to `127.0.0.1` to allow only this PC.
-Authentication must be added before `edit` is implemented.
+With the default `bindAddress` of `0.0.0.0`, anyone on the same network can connect and watch the region.
+Set `bindAddress` to `127.0.0.1` to allow only this PC. Editing needs `viewerToken`, which travels
+unencrypted (`ws://`), so treat it as a door latch for a home network, not real security.
