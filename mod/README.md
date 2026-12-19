@@ -34,6 +34,8 @@ To work on the viewer without starting Minecraft, run the same server with a mad
 
 Editing from the table: set `viewerToken` to a password (empty, the default, means watch only) and enter the same password in the viewer. `editDeniedBlocks` lists blocks that can't be placed or broken (command blocks, bedrock, portals, TNT...).
 
+Block textures: read at runtime from your own Minecraft files and sent to viewers; nothing is shipped. In a client (singleplayer or LAN) the game's textures are used automatically; on a dedicated server the mod also tries the official launcher's `versions/<version>/<version>.jar`. `textureSources` lists resource packs (zip or folder) or a client jar to use first. Without any, viewers show flat colours.
+
 Floating head (one per viewer, an item display showing a player head; vanilla clients see it too):
 `headEnabled` (default true), `headSkin` (player name whose skin it wears; empty for the default head),
 `headMaxDistance` (poses more than this many blocks outside the region are ignored, default 64),

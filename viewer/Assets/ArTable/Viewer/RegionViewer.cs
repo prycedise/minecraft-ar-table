@@ -50,6 +50,7 @@ namespace ArTable.Viewer
         private readonly GreedyMesher _mesher = new GreedyMesher();
         private readonly MeshBuffers _buffers = new MeshBuffers();
         private readonly SectionMeshBuilder _meshBuilder = new SectionMeshBuilder();
+        private readonly BlockTextureArray _textures = new BlockTextureArray();
         private readonly Dictionary<SectionPos, MeshFilter> _sectionObjects = new Dictionary<SectionPos, MeshFilter>();
         private readonly Dictionary<SectionPos, int> _sectionTriangles = new Dictionary<SectionPos, int>();
         private readonly Stopwatch _stopwatch = new Stopwatch();
@@ -193,6 +194,7 @@ namespace ArTable.Viewer
         {
             UpdateConnection();
             DrainMessages();
+            _textures.Update(_session.World.Textures); // before meshing, so new slices exist
             RebuildDirtySections();
             ApplyPlacement();
             SendPose();
@@ -424,6 +426,7 @@ namespace ArTable.Viewer
         private void OnDestroy()
         {
             // the connection was already closed in OnDisable, which Unity calls first
+            _textures.Dispose();
             foreach (var mf in _sectionObjects.Values)
                 if (mf != null) Destroy(mf.sharedMesh);
         }

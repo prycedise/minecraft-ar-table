@@ -50,6 +50,8 @@ public final class RegionStreamer implements RegionSource {
 		this.streamServer = new StreamServer(new InetSocketAddress(config.bindAddress, config.port), server,
 				this, "artable " + modVersion, minecraftVersion);
 		this.streamServer.setViewerToken(config.viewerToken);
+		this.streamServer.setTextures(com.mcartable.textures.TextureLibrary.create(config.textureSources,
+				RegionStreamer.class.getClassLoader(), minecraftVersion));
 	}
 
 	/** Starts the WebSocket server. Returns null (and logs) if it could not bind. */

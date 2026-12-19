@@ -57,6 +57,12 @@ namespace ArTable.Core.Net
                         foreach (var b in ProtocolCodec.ParseBlockUpdate(msg).Blocks)
                             World.SetBlock(b.X, b.Y, b.Z, b.State);
                         break;
+                    case ProtocolCodec.BlockTexturesType:
+                        var textures = ProtocolCodec.ParseBlockTextures(msg);
+                        World.Textures.Add(textures);
+                        World.MarkAllDirty();
+                        Log?.Invoke($"Textures: {textures.Blocks.Count} block states, {textures.Textures.Count} new images ({World.Textures.SliceCount - 1} in all)");
+                        break;
                     case ProtocolCodec.Error:
                         Report("server error: " + ProtocolCodec.ParseError(msg));
                         break;

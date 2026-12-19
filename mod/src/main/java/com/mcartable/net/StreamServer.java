@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.mcartable.protocol.Protocol;
 import com.mcartable.protocol.ProtocolException;
 import com.mcartable.protocol.SectionSnapshot;
+import com.mcartable.textures.TextureLibrary;
 import com.mcartable.region.Region;
 import org.java_websocket.WebSocket;
 import org.java_websocket.framing.CloseFrame;
@@ -38,6 +39,8 @@ public class StreamServer extends WebSocketServer {
 	private final AtomicInteger nextViewerId = new AtomicInteger(1);
 	/** Viewer password for edits; empty means nobody may edit. */
 	private volatile String viewerToken = "";
+	/** Where block textures come from; null sends none (viewers fall back to flat colours). */
+	private volatile TextureLibrary textures;
 	private volatile Exception startError;
 
 	/** Per-connection state, stored as the connection's attachment. */
@@ -46,6 +49,9 @@ public class StreamServer extends WebSocketServer {
 		volatile String client;
 		/** True if the viewer's hello carried the right password. */
 		volatile boolean canEdit;
+		/** Block states and texture names this viewer already has. Server thread only. */
+		final java.util.Set<String> sentStates = new java.util.HashSet<>();
+		final java.util.Set<String> sentTextures = new java.util.HashSet<>();
 		/** Latest pose from the viewer and when it arrived ({@link System#nanoTime()}); null until the first one. */
 		volatile Protocol.Pose pose;
 		volatile long poseNanos;
@@ -170,7 +176,8 @@ public class StreamServer extends WebSocketServer {
 		conn.send(Protocol.serverHello(serverName, minecraftVersion));
 		serverThread.execute(() -> {
 			if (conn.isOpen()) {
-				sendAll(List.of(conn), buildFullState());
+				java.util.Set<String> states = new java.util.HashSet<>();
+					sendAll(List.of(conn), buildFullState(states), states);
 			}
 		});
 	}
@@ -197,6 +204,66 @@ public class StreamServer extends WebSocketServer {
 		});
 	}
 
+	public void setTextures(TextureLibrary library) {
+		textures = library;
+	}
+
+	/** A block_textures message with what this viewer is missing for these states, or null. Server thread. */
+	private String texturesFor(Session session, java.util.Set<String> states) {
+		TextureLibrary library = textures;
+		if (library == null || session == null) {
+			return null;
+		}
+		java.util.Map<String, List<Protocol.FaceTexture>> blocks = new java.util.LinkedHashMap<>();
+		java.util.Map<String, com.google.gson.JsonArray> models = new java.util.LinkedHashMap<>();
+		java.util.Map<String, byte[]> pngs = new java.util.LinkedHashMap<>();
+		for (String state : states) {
+			if (!session.sentStates.add(state)) {
+				continue;
+			}
+			TextureLibrary.Model model = library.model(state);
+			if (model == null) {
+				continue;
+			}
+			List<String> needed = new ArrayList<>();
+			if (model.cube() != null) {
+				for (TextureLibrary.Face f : model.cube()) needed.add(f.texture());
+			} else {
+				for (TextureLibrary.Element e : model.elements()) {
+					for (TextureLibrary.ElementFace f : e.faces().values()) needed.add(f.texture());
+				}
+			}
+			boolean ok = true;
+			for (String texture : needed) {
+				if (session.sentTextures.contains(texture) || pngs.containsKey(texture)) {
+					continue;
+				}
+				byte[] png = library.png(texture);
+				if (png == null) {
+					ok = false;
+					break;
+				}
+				pngs.put(texture, png);
+			}
+			if (!ok) {
+				continue;
+			}
+			if (model.cube() != null) {
+				List<Protocol.FaceTexture> list = new ArrayList<>(6);
+				for (TextureLibrary.Face f : model.cube()) {
+					list.add(new Protocol.FaceTexture(f.texture(), f.rotation(), f.tint()));
+				}
+				blocks.put(state, list);
+			} else {
+				models.put(state, TextureLibrary.toJson(model.elements()));
+			}
+		}
+		if (blocks.isEmpty() && models.isEmpty()) {
+			return null;
+		}
+		session.sentTextures.addAll(pngs.keySet());
+		return Protocol.blockTextures(blocks, models, pngs);
+	}
 	/** Sets the viewer password; viewers that send it in their hello may edit. Empty turns editing off. */
 	public void setViewerToken(String token) {
 		viewerToken = token == null ? "" : token;
@@ -208,24 +275,30 @@ public class StreamServer extends WebSocketServer {
 	}
 
 	/** Region info plus every section. Must run on the server thread. */
-	private List<String> buildFullState() {
+	private List<String> buildFullState(java.util.Set<String> states) {
 		Region region = source.region();
 		List<Region.SectionPos> sections = region.sections();
 		List<String> out = new ArrayList<>(sections.size() + 1);
 		out.add(Protocol.regionInfo(new Protocol.RegionInfo(source.dimension(), region, minecraftVersion, sections.size())));
 		for (Region.SectionPos pos : sections) {
-			out.add(Protocol.sectionSnapshot(SectionSnapshot.encode(region, pos, source)));
+			SectionSnapshot snapshot = SectionSnapshot.encode(region, pos, source);
+			states.addAll(snapshot.palette());
+			out.add(Protocol.sectionSnapshot(snapshot));
 		}
 		return out;
 	}
 
-	private void sendAll(List<WebSocket> targets, List<String> messages) {
+	private void sendAll(List<WebSocket> targets, List<String> messages, java.util.Set<String> states) {
 		for (WebSocket conn : targets) {
 			if (!conn.isOpen()) {
 				continue;
 			}
-			messages.forEach(conn::send);
 			Session s = conn.getAttachment();
+			String tex = texturesFor(s, states);
+			if (tex != null) {
+				conn.send(tex);
+			}
+			messages.forEach(conn::send);
 			s.ready = true;
 		}
 	}
@@ -251,14 +324,23 @@ public class StreamServer extends WebSocketServer {
 			return;
 		}
 		String message = Protocol.blockUpdate(changes);
-		viewers.forEach(conn -> conn.send(message));
+		java.util.Set<String> states = new java.util.HashSet<>();
+		changes.forEach(c -> states.add(c.state()));
+		for (WebSocket conn : viewers) {
+			String tex = texturesFor(conn.getAttachment(), states);
+			if (tex != null) {
+				conn.send(tex);
+			}
+			conn.send(message);
+		}
 	}
 
 	/** Resends region info and all sections to every viewer, e.g. after the region moved. Call on the server thread. */
 	public void resendFullState() {
 		List<WebSocket> viewers = readyViewers();
 		if (!viewers.isEmpty()) {
-			sendAll(viewers, buildFullState());
+			java.util.Set<String> states = new java.util.HashSet<>();
+			sendAll(viewers, buildFullState(states), states);
 		}
 	}
 

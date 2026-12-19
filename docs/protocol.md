@@ -81,6 +81,41 @@ A malformed message after `hello` gets an `error` reply; the connection stays op
 The current state of every block that changed inside the region since the last update. Only sent after
 the snapshot is complete.
 
+### `block_textures`
+```json
+{"type": "block_textures",
+ "textures": {"minecraft:block/grass_block_top": "<base64 PNG>", "minecraft:block/dirt": "<base64 PNG>"},
+ "blocks": {"minecraft:grass_block[snowy=false]": [
+   ["minecraft:block/dirt", 0], ["minecraft:block/grass_block_top", 0, "#91bd59"],
+   ["minecraft:block/grass_block_side", 0], ["minecraft:block/grass_block_side", 0],
+   ["minecraft:block/grass_block_side", 0], ["minecraft:block/grass_block_side", 0]]}}
+```
+Sent before the `section_snapshot`s or `block_update` that first use a block state, only with what this
+viewer has not had yet. Each state lists six faces in the order down, up, north, south, west, east:
+`[texture, rotation, tint]`. `rotation` is clockwise quarter turns seen from outside, relative to the
+unrotated texture, whose top points north on the up face, south on the down face and up on the sides.
+`tint` (optional, `#rrggbb`) multiplies the texture (grass, leaves, water; plains colours). `textures`
+holds PNGs; animated ones are vertical strips and the viewer uses the top frame. States the server has
+no textures for are left out and keep their flat colour.
+
+Blocks that are not plain cubes (slabs, stairs, paths, plants, repeaters, fences...) come as an object
+with their model's boxes instead of six faces:
+```json
+"minecraft:oak_slab[type=bottom,waterlogged=false]": {"elements": [
+  {"from": [0, 0, 0], "to": [16, 8, 16],
+   "rotation": {"axis": "y", "angle": 45, "origin": [8, 8, 8], "rescale": true},
+   "x": 90, "y": 270,
+   "faces": {"up": {"texture": "minecraft:block/oak_planks", "uv": [0, 0, 16, 16],
+                    "rotation": 1, "tint": "#91bd59", "cull": "up"}}}]}
+```
+Units are texels (16 per block), axes as in Minecraft. `rotation` (optional) is the box's own rotation;
+`x`/`y` (optional, multiples of 90) the blockstate's rotation of the whole model, applied after it, x
+first. Each face gives its texture, `uv` as `[u1, v1, u2, v2]` (v down; defaults already filled in),
+optional clockwise quarter turns, tint, and `cull`: skip the face when the neighbour that way is solid.
+Multipart blocks (fences, walls) list the boxes of every part that applies.
+
+Textures are read at runtime from the player's own game files (the client jar, or resource packs named
+in `textureSources`); none are shipped with the mod or viewer.
 ### `error`
 ```json
 {"type": "error", "message": "first message must be hello"}

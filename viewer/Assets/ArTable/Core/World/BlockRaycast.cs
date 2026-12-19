@@ -88,7 +88,7 @@ namespace ArTable.Core.World
         {
             if (id == BlockRegistry.AirId) return false;
             BlockInfo info = world.Registry[id];
-            return info.IsDrawn && !info.Name.EndsWith("water") && !info.Name.EndsWith("lava");
+            return (info.IsDrawn || world.Textures.HasModel(world.Registry, id)) && !info.Name.EndsWith("water") && !info.Name.EndsWith("lava");
         }
 
         private static bool Slab(double o, double d, double min, double max, int axis, ref double tEnter, ref double tExit, ref int enterAxis)

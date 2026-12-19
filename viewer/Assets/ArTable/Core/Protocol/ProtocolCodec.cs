@@ -21,6 +21,7 @@ namespace ArTable.Core.Protocol
         public const string Error = "error";
         public const string Pose = "pose";
         public const string Edit = "edit";
+        public const string BlockTexturesType = "block_textures";
 
         // ---- encoding (viewer to server) ----
 
@@ -159,6 +160,120 @@ namespace ArTable.Core.Protocol
             return update;
         }
 
+        /// <summary>Textures for block states: PNGs by name, and six faces (down, up, north, south, west, east) per state.</summary>
+        public static BlockTextures ParseBlockTextures(JObject o)
+        {
+            ExpectType(o, BlockTexturesType);
+            var result = new BlockTextures();
+            if (o["textures"] is JObject textures)
+            {
+                foreach (var p in textures.Properties())
+                {
+                    try
+                    {
+                        result.Textures[p.Name] = Convert.FromBase64String(AsString(p.Value, $"texture '{p.Name}'"));
+                    }
+                    catch (FormatException)
+                    {
+                        throw new ProtocolException($"texture '{p.Name}' is not base64");
+                    }
+                }
+            }
+            if (!(o["blocks"] is JObject blocks))
+                throw new ProtocolException("missing object 'blocks'");
+            foreach (var p in blocks.Properties())
+            {
+                if (p.Value is JObject model)
+                {
+                    result.Models[p.Name] = ParseElements(p.Name, model);
+                    continue;
+                }
+                if (!(p.Value is JArray faces) || faces.Count != 6)
+                    throw new ProtocolException($"block '{p.Name}' needs six faces");
+                var list = new FaceTexture[6];
+                for (int i = 0; i < 6; i++)
+                {
+                    if (!(faces[i] is JArray f) || f.Count < 2)
+                        throw new ProtocolException($"block '{p.Name}' face {i} must be [texture, rotation, tint?]");
+                    Rgb? tint = null;
+                    if (f.Count > 2)
+                    {
+                        string hex = AsString(f[2], "tint");
+                        if (hex.Length != 7 || hex[0] != '#' || !int.TryParse(hex.Substring(1), System.Globalization.NumberStyles.HexNumber, null, out int rgb))
+                            throw new ProtocolException($"tint '{hex}' must be #rrggbb");
+                        tint = Rgb.Hex(rgb);
+                    }
+                    list[i] = new FaceTexture(AsString(f[0], "texture"), ((AsInt(f[1], "rotation") % 4) + 4) % 4, tint);
+                }
+                result.Blocks[p.Name] = list;
+            }
+            return result;
+        }
+
+        private static readonly string[] FaceNames = { "down", "up", "north", "south", "west", "east" };
+
+        private static List<ModelElement> ParseElements(string state, JObject model)
+        {
+            var list = new List<ModelElement>();
+            foreach (JToken t in GetArray(model, "elements"))
+            {
+                if (!(t is JObject o))
+                    throw new ProtocolException($"block '{state}' elements must be objects");
+                var e = new ModelElement { From = Floats(o["from"], 3, "from"), To = Floats(o["to"], 3, "to") };
+                if (o["rotation"] is JObject r)
+                {
+                    string axis = AsString(r["axis"], "rotation axis");
+                    e.Axis = axis == "x" ? 0 : axis == "z" ? 2 : 1;
+                    e.Angle = (float)AsDouble(r["angle"], "rotation angle");
+                    if (r["origin"] != null) e.Origin = Floats(r["origin"], 3, "rotation origin");
+                    e.Rescale = r["rescale"] != null && r["rescale"].Type == JTokenType.Boolean && (bool)r["rescale"];
+                }
+                if (o["x"] != null) e.X = AsInt(o["x"], "x");
+                if (o["y"] != null) e.Y = AsInt(o["y"], "y");
+                if (o["faces"] is JObject faces)
+                {
+                    foreach (var fp in faces.Properties())
+                    {
+                        int index = Array.IndexOf(FaceNames, fp.Name);
+                        if (index < 0 || !(fp.Value is JObject fo)) continue;
+                        var face = new ModelFace
+                        {
+                            Texture = GetString(fo, "texture"),
+                            Uv = Floats(fo["uv"], 4, "uv"),
+                            Rotation = fo["rotation"] != null ? ((AsInt(fo["rotation"], "rotation") % 4) + 4) % 4 : 0,
+                        };
+                        if (fo["tint"] != null) face.Tint = ParseHex(AsString(fo["tint"], "tint"));
+                        if (fo["cull"] != null) face.Cull = Array.IndexOf(FaceNames, AsString(fo["cull"], "cull"));
+                        e.Faces[index] = face;
+                    }
+                }
+                list.Add(e);
+            }
+            return list;
+        }
+
+        private static Rgb ParseHex(string hex)
+        {
+            if (hex.Length != 7 || hex[0] != '#' || !int.TryParse(hex.Substring(1), System.Globalization.NumberStyles.HexNumber, null, out int rgb))
+                throw new ProtocolException($"tint '{hex}' must be #rrggbb");
+            return Rgb.Hex(rgb);
+        }
+
+        private static float[] Floats(JToken t, int count, string what)
+        {
+            if (!(t is JArray a) || a.Count != count)
+                throw new ProtocolException($"'{what}' must be {count} numbers");
+            var result = new float[count];
+            for (int i = 0; i < count; i++) result[i] = (float)AsDouble(a[i], what);
+            return result;
+        }
+
+        private static double AsDouble(JToken t, string what)
+        {
+            if (t == null || (t.Type != JTokenType.Integer && t.Type != JTokenType.Float))
+                throw new ProtocolException($"{what} must be a number");
+            return (double)t;
+        }
         public static string ParseError(JObject o)
         {
             ExpectType(o, Error);

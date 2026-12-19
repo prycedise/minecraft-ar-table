@@ -25,6 +25,7 @@ public final class Protocol {
 	public static final String ERROR = "error";
 	public static final String POSE = "pose";
 	public static final String EDIT = "edit";
+	public static final String BLOCK_TEXTURES = "block_textures";
 
 	private static final Gson GSON = new Gson();
 
@@ -137,6 +138,47 @@ public final class Protocol {
 		if (p.headSize() > 0) {
 			o.addProperty("headSize", p.headSize());
 		}
+		return GSON.toJson(o);
+	}
+
+	/** One face of a block: texture name, clockwise quarter turns, tint 0xRRGGBB or -1. */
+	public record FaceTexture(String texture, int rotation, int tint) {}
+
+	/**
+	 * Textures for block states, sent before the sections or updates that use them. {@code blocks} maps a
+	 * state to its six faces (down, up, north, south, west, east); {@code textures} maps names to PNG bytes.
+	 */
+	public static String blockTextures(java.util.Map<String, List<FaceTexture>> blocks, java.util.Map<String, byte[]> textures) {
+		return blockTextures(blocks, java.util.Map.of(), textures);
+	}
+
+	/** As above, plus blocks drawn from model boxes: {@code models} maps a state to its elements array (see the spec). */
+	public static String blockTextures(java.util.Map<String, List<FaceTexture>> blocks, java.util.Map<String, JsonArray> models,
+			java.util.Map<String, byte[]> textures) {
+		JsonObject o = message(BLOCK_TEXTURES);
+		JsonObject tex = new JsonObject();
+		textures.forEach((name, png) -> tex.addProperty(name, java.util.Base64.getEncoder().encodeToString(png)));
+		o.add("textures", tex);
+		JsonObject b = new JsonObject();
+		blocks.forEach((state, faces) -> {
+			JsonArray arr = new JsonArray();
+			for (FaceTexture f : faces) {
+				JsonArray face = new JsonArray();
+				face.add(f.texture());
+				face.add(f.rotation());
+				if (f.tint() >= 0) {
+					face.add(String.format("#%06x", f.tint()));
+				}
+				arr.add(face);
+			}
+			b.add(state, arr);
+		});
+		models.forEach((state, elements) -> {
+			JsonObject m = new JsonObject();
+			m.add("elements", elements);
+			b.add(state, m);
+		});
+		o.add("blocks", b);
 		return GSON.toJson(o);
 	}
 

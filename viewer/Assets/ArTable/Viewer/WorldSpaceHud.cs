@@ -31,6 +31,15 @@ namespace ArTable.Viewer
         [SerializeField] private Material textMaterial;
         [SerializeField] private Material panelMaterial;
 
+        [Header("Wrist menu")]
+        [Tooltip("Left hand grip pose. If set, the panel only shows while that palm faces the eyes. Empty: always shown.")]
+        [SerializeField] private Transform palm;
+        [Tooltip("Palm normal in the grip pose's local space. OpenXR: +X points out of the left palm.")]
+        [SerializeField] private Vector3 palmNormal = Vector3.right;
+        [SerializeField, Range(-1f, 1f)] private float showAbove = 0.5f;
+        [SerializeField, Range(-1f, 1f)] private float hideBelow = 0.25f;
+        private bool _palmUp;
+
         private readonly List<Button> _buttons = new List<Button>();
         private TextMesh _text;
         private Transform _panel;
@@ -222,8 +231,32 @@ namespace ArTable.Viewer
         {
             if (viewer == null || _panel == null) return;
             PollKeyboard();
+            bool show = ShouldShow();
+            if (_panel.gameObject.activeSelf != show) _panel.gameObject.SetActive(show);
+            if (!show)
+            {
+                _hovered = null;
+                return;
+            }
             Position();
             Refresh();
+        }
+
+        /// <summary>
+        /// Wrist menu: shown while the left palm faces the eyes (with a little hysteresis so it does not flicker).
+        /// Always shown while there is something to read first (placing the miniature) or the pad is open.
+        /// </summary>
+        private bool ShouldShow()
+        {
+            Camera cam = Camera.main;
+            if (palm == null || cam == null) return true;
+            Vector3 toEyes = cam.transform.position - palm.position;
+            if (toEyes.sqrMagnitude < 1e-6f) return true;
+            float facing = Vector3.Dot(palm.TransformDirection(palmNormal).normalized, toEyes.normalized);
+            _palmUp = _palmUp ? facing > hideBelow : facing > showAbove;
+            if (_palmUp) return true;
+            if (_editing || (_keyboard != null && _keyboard.active)) return true;
+            return (viewer.Platform as IPlatformHud)?.Hint != null;
         }
 
         private void PollKeyboard()

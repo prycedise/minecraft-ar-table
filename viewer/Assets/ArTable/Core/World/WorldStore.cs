@@ -13,6 +13,8 @@ namespace ArTable.Core.World
         private readonly HashSet<SectionPos> _dirty = new HashSet<SectionPos>();
 
         public BlockRegistry Registry { get; } = new BlockRegistry();
+        /// <summary>Textures from the server; kept when the region changes.</summary>
+        public BlockTextureStore Textures { get; } = new BlockTextureStore();
         public Region? Region { get; private set; }
         public IEnumerable<SectionPos> LoadedSections => _sections.Keys;
         public int LoadedSectionCount => _sections.Count;
@@ -77,6 +79,12 @@ namespace ArTable.Core.World
         public string GetState(int x, int y, int z) => Registry[GetBlock(x, y, z)].State;
 
         public bool HasSection(SectionPos pos) => _sections.ContainsKey(pos);
+
+        /// <summary>Rebuild every loaded section, e.g. when textures arrive.</summary>
+        public void MarkAllDirty()
+        {
+            foreach (var pos in _sections.Keys) _dirty.Add(pos);
+        }
 
         /// <summary>Returns up to <paramref name="max"/> dirty sections and clears them from the dirty set.</summary>
         public List<SectionPos> TakeDirty(int max = int.MaxValue)

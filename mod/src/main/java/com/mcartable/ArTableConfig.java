@@ -34,6 +34,11 @@ public final class ArTableConfig {
 	 * viewers can always watch. Anyone on the network who knows it can edit the region.
 	 */
 	public String viewerToken = "";
+	/**
+	 * Resource packs (zip or folder) or a Minecraft client jar to take block textures from, first wins. The
+	 * game's own textures are used after these when the mod runs in a client; textures are never shipped.
+	 */
+	public java.util.List<String> textureSources = new java.util.ArrayList<>();
 	/** Blocks viewers may not place or break. */
 	public java.util.List<String> editDeniedBlocks = new java.util.ArrayList<>(java.util.List.of(
 			"minecraft:bedrock", "minecraft:barrier", "minecraft:light", "minecraft:command_block",

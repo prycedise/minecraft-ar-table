@@ -62,4 +62,51 @@ namespace ArTable.Core.Protocol
     {
         public List<BlockChange> Blocks = new List<BlockChange>();
     }
+    /// <summary>One face of a block: texture name, clockwise quarter turns, optional tint (grass, leaves, water).</summary>
+    public readonly struct FaceTexture
+    {
+        public readonly string Texture;
+        public readonly int Rotation;
+        public readonly ArTable.Core.World.Rgb? Tint;
+
+        public FaceTexture(string texture, int rotation, ArTable.Core.World.Rgb? tint)
+        {
+            Texture = texture;
+            Rotation = rotation;
+            Tint = tint;
+        }
+    }
+
+    public sealed class BlockTextures
+    {
+        public readonly Dictionary<string, byte[]> Textures = new Dictionary<string, byte[]>();
+        public readonly Dictionary<string, FaceTexture[]> Blocks = new Dictionary<string, FaceTexture[]>();
+        /// <summary>Blocks that are not plain cubes, drawn from their model's boxes.</summary>
+        public readonly Dictionary<string, List<ModelElement>> Models = new Dictionary<string, List<ModelElement>>();
+    }
+
+    /// <summary>One face of a model box. Uv is u1, v1, u2, v2 in texels (0-16, v down); Cull is a face index or -1.</summary>
+    public sealed class ModelFace
+    {
+        public string Texture;
+        public float[] Uv;
+        public int Rotation;
+        public ArTable.Core.World.Rgb? Tint;
+        public int Cull = -1;
+    }
+
+    /// <summary>
+    /// A model box in texels (0-16, Minecraft axes), with its own rotation (Angle about Axis through Origin)
+    /// and the blockstate's X/Y rotation of the whole model. Faces are indexed down, up, north, south, west, east.
+    /// </summary>
+    public sealed class ModelElement
+    {
+        public float[] From, To;
+        public int Axis = 1; // 0 x, 1 y, 2 z
+        public float Angle;
+        public float[] Origin = { 8, 8, 8 };
+        public bool Rescale;
+        public int X, Y;
+        public readonly ModelFace[] Faces = new ModelFace[6];
+    }
 }

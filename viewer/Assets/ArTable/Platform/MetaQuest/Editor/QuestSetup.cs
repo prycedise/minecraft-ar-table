@@ -151,6 +151,11 @@ namespace ArTable.EditorTools
 
             Transform right = CreateController("Right Controller", offset.transform, "RightHand");
             Transform left = CreateController("Left Controller", offset.transform, "LeftHand");
+            // grip pose: its +X axis is the left palm's normal, which the wrist menu uses
+            var leftGrip = new GameObject("Left Grip", typeof(TrackedPoseDriver));
+            leftGrip.transform.SetParent(offset.transform, false);
+            SetPoseInputs(leftGrip.GetComponent<TrackedPoseDriver>(),
+                "<XRController>{LeftHand}/devicePosition", "<XRController>{LeftHand}/deviceRotation");
 
             var laser = right.gameObject.AddComponent<LineRenderer>();
             laser.useWorldSpace = true;
@@ -199,6 +204,7 @@ namespace ArTable.EditorTools
             var hudSo = new SerializedObject(hud);
             hudSo.FindProperty("viewer").objectReferenceValue = viewer;
             hudSo.FindProperty("follow").objectReferenceValue = left;
+            hudSo.FindProperty("palm").objectReferenceValue = leftGrip.transform;
             hudSo.FindProperty("textMaterial").objectReferenceValue = hudText;
             hudSo.FindProperty("panelMaterial").objectReferenceValue = hudPanel;
             hudSo.ApplyModifiedPropertiesWithoutUndo();
