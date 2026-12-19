@@ -70,6 +70,41 @@ namespace ArTable.Tests
         }
 
         [Test]
+        public void FollowKeepsThePlayerInTheMiddle()
+        {
+            var view = new Region(0, 60, 0, 32, 30, 32);
+            // player at x 50.3: the view starts 16 blocks before, 34.3, shown as 34 with 0.3 of a block slid
+            Region r = AreaControl.FollowView(view, 50.3, 70, -10.6, false, out float rx, out float ry, out float rz);
+            Assert.AreEqual(34, r.OriginX);
+            Assert.AreEqual(-0.3f, rx, 1e-4);
+            Assert.AreEqual(-27, r.OriginZ); // -26.6 rounds to -27, 0.4 of a block the other way
+            Assert.AreEqual(0.4f, rz, 1e-4);
+            Assert.AreEqual(0f, ry);
+            Assert.AreEqual(view.SizeX, r.SizeX);
+            // feet wanted a third up (70 - 10 = 60): already there, so the height stays; a jump does not move it
+            Assert.AreEqual(60, r.OriginY);
+            Assert.AreEqual(60, AreaControl.FollowView(view, 50, 72.5, 0, false, out _, out _, out _).OriginY);
+            // climbing well above: the view follows, keeping the slack
+            Assert.AreEqual(100 - 10 - AreaControl.FollowHeightSlack, AreaControl.FollowView(view, 50, 100, 0, false, out _, out _, out _).OriginY);
+            Assert.AreEqual(60, AreaControl.FollowView(view, 50, 100, 0, true, out _, out _, out _).OriginY, "height locked");
+            Assert.AreEqual("{\"type\":\"follow\",\"player\":\"abc\"}", ProtocolCodec.Follow("abc"));
+            Assert.AreEqual("{\"type\":\"follow\"}", ProtocolCodec.Follow(null));
+        }
+
+        [Test]
+        public void FollowListIsNearestFirstThenOtherDimensions()
+        {
+            var session = new ViewerSession();
+            Assert.IsTrue(session.Handle("{\"type\":\"player_list\",\"players\":[" +
+                "{\"id\":\"f\",\"name\":\"Far\",\"dimension\":\"minecraft:overworld\",\"position\":{\"x\":500,\"y\":64,\"z\":0}}," +
+                "{\"id\":\"n\",\"name\":\"Nether\",\"dimension\":\"minecraft:the_nether\",\"position\":{\"x\":1,\"y\":64,\"z\":0}}," +
+                "{\"id\":\"c\",\"name\":\"Close\",\"dimension\":\"minecraft:overworld\",\"position\":{\"x\":20,\"y\":64,\"z\":5}}]}"));
+            Assert.AreEqual(3, session.PlayerList.Count);
+            var list = AreaControl.FollowChoices(session.PlayerList, "minecraft:overworld", 16, 64, 16);
+            CollectionAssert.AreEqual(new[] { "c", "f", "n" }, list.ConvertAll(p => p.Id));
+        }
+
+        [Test]
         public void ViewClipsAndMovingKeepsSections()
         {
             var world = new WorldStore();

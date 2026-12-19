@@ -42,7 +42,10 @@ hand tracking must be on in the headset settings. A pinch while pointing is the 
 - Changing the area (needs the password): with the **Look** tool, pinch the miniature and drag it like a
   map, live, in any direction: lift your hand to see lower down, lower it to see higher up. The viewer
   loads a section more than it shows on every side and fetches more as you near the edge, keeping what it
-  has. **Dragging: height free/locked** on the Area page stops the drag from moving up and down (remembered).
+  has. **Height: free/locked** on the Area page stops dragging and following from moving up and down
+  (remembered). **Follow...** lists every player on the server, nearest first (players in other dimensions
+  at the bottom, not choosable): pick one and the view keeps them in the middle of the table as they walk,
+  jumping to them if they are far away and catching up after a teleport. Grabbing the map stops following.
   **Area...** on the panel resizes it (width, depth and height in steps of 8, up to
   `maxRegionWidth`/`maxRegionHeight` in the mod's config), moves it up or down, or goes back to the
   **Default area**. A resized area keeps its size on the table (the scale changes instead). Your area is

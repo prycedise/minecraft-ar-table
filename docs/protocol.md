@@ -189,6 +189,15 @@ Other entities come in the same message as `mobs` (left out when there are none)
 - A dropped item has `block` (a block state; its textures come in `block_textures` first) or `item` (a
   texture whose PNG comes in `entity_models` first), or neither.
 
+### `player_list`
+```json
+{"type": "player_list", "players": [
+  {"id": "069a79f4-44e9-4726-a5be-fca90e38aaf5", "name": "Notch", "dimension": "minecraft:overworld",
+   "position": {"x": 120, "y": 64, "z": -38}}]}
+```
+Every player on the server (all dimensions, not spectators), for choosing whom to `follow`. Positions are
+rounded to whole blocks. Checked about once a second (with `playersEnabled`) and sent only when it changed.
+
 ### `entity_models`
 ```json
 {"type": "entity_models",
@@ -301,6 +310,16 @@ area that are not wholly inside both the old and the new area. The viewer drops 
 no longer touches and keeps the rest. The Unity viewer loads its view plus one section on every side, lined
 up with sections, shows only the view (clipping it itself, so dragging is instant), and asks for a new buffer
 with `keep` when the view comes within 8 blocks of the loaded edge; then only the new sections travel.
+
+### `follow`
+```json
+{"type": "follow", "player": "069a79f4-44e9-4726-a5be-fca90e38aaf5"}
+{"type": "follow"}
+```
+The viewer follows a player (by UUID), or stops without `player`. From then on that player is in every
+`entities` message to this viewer wherever they are, so the viewer can keep them in the middle of its area
+even after a teleport (it moves its view, and asks for a new buffer with `region_request` when needed).
+Allowed any time after `hello`; forgotten when the connection closes.
 
 ## Security note
 

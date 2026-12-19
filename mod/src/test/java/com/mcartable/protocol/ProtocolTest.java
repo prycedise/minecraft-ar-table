@@ -148,6 +148,17 @@ class ProtocolTest {
 	}
 
 	@Test
+	void playerListRoundTrip() throws Exception {
+		List<Protocol.ListedPlayer> list = Protocol.parsePlayerList(Protocol.parse(Protocol.playerList(List.of(
+				new Protocol.ListedPlayer("a", "Alex", "minecraft:the_nether", 10.6, 64.2, -3.4)))));
+		assertEquals(1, list.size());
+		assertEquals("Alex", list.get(0).name());
+		assertEquals("minecraft:the_nether", list.get(0).dimension());
+		assertEquals(11, list.get(0).x(), 1e-9, "whole blocks");
+		assertEquals(-3, list.get(0).z(), 1e-9);
+	}
+
+	@Test
 	void areaMessagesRoundTrip() throws Exception {
 		Region area = new Region(-40, 60, 100, 48, 32, 64);
 		assertEquals(area, Protocol.parseRegionRequest(Protocol.parse(Protocol.regionRequest(area))));

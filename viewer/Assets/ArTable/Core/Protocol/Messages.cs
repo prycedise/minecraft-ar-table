@@ -105,6 +105,15 @@ namespace ArTable.Core.Protocol
         public string Item;
     }
 
+    /// <summary>A player anywhere on the server, from <c>player_list</c> (for choosing whom to follow).</summary>
+    public sealed class ListedPlayer
+    {
+        public string Id;
+        public string Name;
+        public string Dimension;
+        public double X, Y, Z;
+    }
+
     /// <summary>One face of an entity model: its cut-out texture and four corners of x, y, z, u, v (u, v 0-1, v down).</summary>
     public sealed class EntityFace
     {

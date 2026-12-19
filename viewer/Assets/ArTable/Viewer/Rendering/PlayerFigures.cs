@@ -43,6 +43,17 @@ namespace ArTable.Viewer.Rendering
 
         public int Count => _figures.Count;
 
+        /// <summary>A player's smoothed feet position in world coordinates, if they are on the list.</summary>
+        public bool TryGetPosition(string id, out double x, out double y, out double z)
+        {
+            x = y = z = 0;
+            if (id == null || !_figures.TryGetValue(id, out Figure f)) return false;
+            x = f.Motion.X;
+            y = f.Motion.Y;
+            z = f.Motion.Z;
+            return true;
+        }
+
         public PlayerFigures(Transform parent, Material material)
         {
             _parent = parent;

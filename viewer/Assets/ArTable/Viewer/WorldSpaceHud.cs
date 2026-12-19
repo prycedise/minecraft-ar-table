@@ -49,10 +49,14 @@ namespace ArTable.Viewer
         private string _draft = "";
         private bool _editingPassword; // the pad is filling in the password, not the address
 
-        private enum Page { Main, Pad, Area }
+        private enum Page { Main, Pad, Area, Follow }
 
         private bool _areaOpen;    // the area page is showing
-        private Page CurrentPage => _editing ? Page.Pad : _areaOpen ? Page.Area : Page.Main;
+        private bool _followOpen;  // the follow list is showing (over the area page)
+        private int _followPage;
+        private const int FollowRows = 6;
+        private List<ArTable.Core.Protocol.ListedPlayer> _choices = new List<ArTable.Core.Protocol.ListedPlayer>();
+        private Page CurrentPage => _editing ? Page.Pad : _areaOpen && _followOpen ? Page.Follow : _areaOpen ? Page.Area : Page.Main;
 
         private sealed class Button
         {
@@ -178,8 +182,47 @@ namespace ArTable.Viewer
             AddButton("down", $"Down {s}", () => viewer.MoveArea(0, -s, 0), page: Page.Area, columns: 2);
             AddButton("up", $"Up {s}", () => viewer.MoveArea(0, s, 0), page: Page.Area, columns: 2);
             AddButton("lockHeight", "Height", () => viewer.LockHeight = !viewer.LockHeight, page: Page.Area);
+            AddButton("follow", "Follow", () => { _followOpen = true; _followPage = 0; }, page: Page.Area);
             AddButton("default", "Default area", viewer.ResetArea, page: Page.Area, columns: 2);
             AddButton("done", "Done", () => _areaOpen = false, page: Page.Area, columns: 2);
+
+            for (int i = 0; i < FollowRows; i++)
+            {
+                int row = i;
+                AddButton("pick" + i, "", () => PickFollow(row), page: Page.Follow);
+            }
+            AddButton("followPrev", "Closer", () => _followPage = Math.Max(0, _followPage - 1), page: Page.Follow, columns: 2);
+            AddButton("followNext", "Further", () => _followPage++, page: Page.Follow, columns: 2);
+            AddButton("nobody", "Follow nobody", () => { viewer.Follow(null, null); _followOpen = false; }, page: Page.Follow, columns: 2);
+            AddButton("followBack", "Back", () => _followOpen = false, page: Page.Follow, columns: 2);
+        }
+
+        /// <summary>The list row's text: name and distance, a marker for the one followed, or the other dimension.</summary>
+        private string ChoiceLabel(int index)
+        {
+            if (index < 0 || index >= _choices.Count) return null;
+            var p = _choices[index];
+            if (!viewer.CanFollow(p))
+            {
+                string dim = p.Dimension;
+                int colon = dim.IndexOf(':');
+                return $"{p.Name}  (in {(colon >= 0 ? dim.Substring(colon + 1) : dim).Replace('_', ' ')})";
+            }
+            string distance = "";
+            if (viewer.View is Region v)
+            {
+                double dx = p.X - (v.OriginX + v.SizeX / 2.0), dz = p.Z - (v.OriginZ + v.SizeZ / 2.0);
+                distance = $"  {Math.Sqrt(dx * dx + dz * dz):0} blocks";
+            }
+            return (p.Id == viewer.FollowingId ? "> " : "") + p.Name + distance;
+        }
+
+        private void PickFollow(int row)
+        {
+            int index = _followPage * FollowRows + row;
+            if (index < 0 || index >= _choices.Count || !viewer.CanFollow(_choices[index])) return;
+            viewer.Follow(_choices[index]);
+            _followOpen = false;
         }
 
         private void StartEditing()
@@ -338,7 +381,19 @@ namespace ArTable.Viewer
                 viewer.ServerUrl,
             };
             if (_areaOpen && !viewer.CanMoveArea) _areaOpen = false; // e.g. reconnected without the password
-            if (!_editing && _areaOpen && region != null && viewer.View is Region r)
+            if (!_areaOpen) _followOpen = false;
+            if (_followOpen) _choices = viewer.FollowChoices();
+            int pages = Math.Max(1, (_choices.Count + FollowRows - 1) / FollowRows);
+            _followPage = Math.Min(_followPage, pages - 1);
+            if (!_editing && _followOpen && region != null)
+            {
+                lines.Add("");
+                lines.Add(viewer.FollowingName != null ? $"Following {viewer.FollowingName}." : "Following nobody.");
+                lines.Add(_choices.Count == 0 ? "No players on the server yet."
+                    : $"Players on the server, nearest first ({_followPage + 1}/{pages}):");
+                lines.Add("Dragging the map stops following.");
+            }
+            else if (!_editing && _areaOpen && region != null && viewer.View is Region r)
             {
                 lines.Add("");
                 lines.Add($"Area {r.SizeX} wide, {r.SizeZ} deep, {r.SizeY} tall");
@@ -346,6 +401,7 @@ namespace ArTable.Viewer
                 lines.Add($"At most {region.Area.MaxWidth} wide and deep, {region.Area.MaxHeight} tall.");
                 lines.Add("To move it: Look tool, pinch the table and drag");
                 lines.Add(viewer.LockHeight ? "(sideways only: the height is locked)." : "(up and down too: lift the hand to see lower).");
+                lines.Add(viewer.FollowingName != null ? $"Following {viewer.FollowingName}; dragging stops it." : "Follow... keeps a player in the middle.");
             }
             else if (_editing)
             {
@@ -399,7 +455,12 @@ namespace ArTable.Viewer
                     "colon" => _editingPassword ? null : ": port",
                     "connect" => _editingPassword ? "Save" : "Connect",
                     "area" => viewer.CanMoveArea ? "Area..." : null,
-                    "lockHeight" => viewer.LockHeight ? "Dragging: height locked" : "Dragging: height free",
+                    "lockHeight" => viewer.LockHeight ? "Height: locked" : "Height: free",
+                    "follow" => "Follow: " + (viewer.FollowingName ?? "nobody") + "...",
+                    "followPrev" => _followPage > 0 ? "Closer" : null,
+                    "followNext" => (_followPage + 1) * FollowRows < _choices.Count ? "Further" : null,
+                    "nobody" => viewer.FollowingName != null ? "Follow nobody" : null,
+                    _ when b.Id.StartsWith("pick") => ChoiceLabel(_followPage * FollowRows + (b.Id[4] - '0')),
                     _ => b.Label.text,
                 };
                 bool visible = b.Page == CurrentPage && !string.IsNullOrEmpty(label);

@@ -33,9 +33,9 @@ Mesh space is block units from the region origin with Z negated (Unity is left-h
 ## Protocol (WebSocket, v0)
 JSON text frames, each with a `type`; the viewer starts with `hello`. Full spec: `docs/protocol.md` (keep it in sync with the code).
 
-Server to viewer: `hello`, `region_info`, `section_snapshot` (palette + run-length indices), `block_update`, `block_textures` (PNGs plus per-state faces or model elements, sent before first use), `entities` (players near the region, only when changed), `block_catalog` (inventory tabs, once per connection), `error`.
+Server to viewer: `hello`, `region_info`, `section_snapshot` (palette + run-length indices), `block_update`, `block_textures` (PNGs plus per-state faces or model elements, sent before first use), `entities` (players near the region plus `mobs`, only when changed), `entity_models` (mob models and cut-out textures, before first use), `player_list` (every player, for following), `block_catalog` (inventory tabs, once per connection), `error`.
 
-Viewer to server: `hello` (with optional `token`, the viewer password, and `region` to resume an area), `pose` (~20 Hz, already in world coordinates), `edit` (break/place), `textures_request` (icon textures, at most 512 states), `region_request` (move or resize this viewer's own area; `keep` sends only changed sections).
+Viewer to server: `hello` (with optional `token`, the viewer password, and `region` to resume an area), `pose` (~20 Hz, already in world coordinates), `edit` (break/place), `textures_request` (icon textures, at most 512 states), `region_request` (move or resize this viewer's own area; `keep` sends only changed sections), `follow` (always send this player).
 
 The server validates edits: right password, inside the region, chunk loaded, not in `editDeniedBlocks`, target replaceable for place.
 
@@ -44,6 +44,7 @@ The server validates edits: right password, inside the region, chunk loaded, not
 - **Wrist (palm) menu on the Quest:** shows while the left palm faces the eyes (`WorldSpaceHud`), with status, Tool (Look/Break/Place), Inventory, server address and password entry on a number pad, and a hotbar.
 - **Point and pinch editing:** voxel raycast (`BlockRaycast`), highlight cube, select on pinch release.
 - **Players on the table:** tiny blocky figures with names (`PlayerFigures`), smoothed by `FigureMotion` (glide, snap on teleport, walk swing, crouch).
+- **Mobs on the table:** in single player the mod reads models and textures from the game's renderers on the render thread (`ClientEntityLooks`, client mixins), cuts each face's texture out as 16x16, and the viewer draws all mobs, drops and vehicles in one mesh per frame (`MobFigures`, `EntityMesher`). Dedicated servers send boxes only; extra layers (sheep wool, armour) are missing and some textures look off.
 - **Creative inventory:** `InventoryPanel`, a Minecraft-style panel drawn from flat quads (`McGui`) with the game's creative tabs, a 9x5 scrolling grid, scroll bar and hotbar. Icons are real block meshes from `IconMesher`. The `Hotbar` is saved in PlayerPrefs.
 - **Performance:** the texture array decodes only new PNGs and grows in steps of 32; new textures remesh only sections that use them; meshes carry no normals (the shader is unlit with shading baked into vertex colours).
 
@@ -65,10 +66,10 @@ The server validates edits: right password, inside the region, chunk loaded, not
 
 ## Future goals
 1. ~~**Block orientation when placing from the headset.**~~ Done: place edits carry the clicked face, hit point and pointing direction, and the server places with `BlockItem.place` through `ViewerPlaceContext`. A manual rotate option could still be added if wanted.
-2. **Mobs, not just players:** extend `entities` with other entity types near the region (type id, position, rotation) and draw simple figures or boxes per type.
+2. ~~**Mobs, not just players.**~~ Done (see Mobs on the table). Could still add render layers (sheep wool, saddles, armour), fix the textures that look wrong, and more animation.
 3. **Real player model and skin:** use each player's actual skin (the mod can read the profile's texture URL and fetch the PNG, or send it to the viewer) on a proper player model with the game's UV layout, instead of coloured boxes.
 4. ~~**Changing the viewed area from the headset.**~~ Done: each viewer has its own area (`region_request`, password-protected, limited by `maxRegionWidth`/`maxRegionHeight`; its chunks get a ticket). The viewer loads a section-aligned buffer around its view (`WorldStore.View` inside `Region`, fixed `MeshOrigin`), drags live in Look mode (height optional), fetches only new sections near the edge, resizes from the wrist menu's Area page and keeps the table footprint.
-5. **Follow a player:** move the view to keep a chosen player centred, using the same view-in-buffer mechanism (`WorldStore.SetView` plus `keep` buffer requests).
+5. ~~**Follow a player.**~~ Done: the wrist menu's Follow page lists every player (`player_list`, nearest first); `follow` makes the server always send that player, and the view keeps them centred (`AreaControl.FollowView`, height slack, `keep` buffer requests, jumps after teleports).
 
 ## Working agreements
 - The human runs Minecraft, the Unity editor and the headset. Claude Code builds the mod with Gradle, runs tests, builds the APK and fixes compiler errors itself.

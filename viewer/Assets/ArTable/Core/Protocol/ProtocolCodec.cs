@@ -56,6 +56,16 @@ namespace ArTable.Core.Protocol
         /// Asks to load another area (needs the password). Null goes back to the server's default area.
         /// <paramref name="keep"/>: the viewer keeps what it has and the server sends only the sections that differ.
         /// </summary>
+        public const string FollowType = "follow";
+
+        /// <summary>Follow a player (their id), or stop with null; the server then always sends that player.</summary>
+        public static string Follow(string playerId)
+        {
+            var o = new JObject { ["type"] = FollowType };
+            if (playerId != null) o["player"] = playerId;
+            return o.ToString(Formatting.None);
+        }
+
         public static string RegionRequest(Region? area, bool keep = false)
         {
             var o = new JObject { ["type"] = RegionRequestType };
@@ -414,6 +424,30 @@ namespace ArTable.Core.Protocol
                 mobs.Add(mob);
             }
             return mobs;
+        }
+
+        public const string PlayerListType = "player_list";
+
+        /// <summary>Every player on the server with their dimension and position.</summary>
+        public static List<ListedPlayer> ParsePlayerList(JObject o)
+        {
+            ExpectType(o, PlayerListType);
+            var players = new List<ListedPlayer>();
+            foreach (JToken t in GetArray(o, "players"))
+            {
+                if (!(t is JObject p) || !(p["position"] is JObject pos))
+                    throw new ProtocolException("player_list entries need a 'position'");
+                players.Add(new ListedPlayer
+                {
+                    Id = GetString(p, "id"),
+                    Name = GetString(p, "name"),
+                    Dimension = p["dimension"]?.Type == JTokenType.String ? (string)p["dimension"] : "",
+                    X = Finite(pos["x"], "'x'"),
+                    Y = Finite(pos["y"], "'y'"),
+                    Z = Finite(pos["z"], "'z'"),
+                });
+            }
+            return players;
         }
 
         public const string EntityModelsType = "entity_models";

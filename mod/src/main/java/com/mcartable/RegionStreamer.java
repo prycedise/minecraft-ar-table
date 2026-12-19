@@ -61,6 +61,7 @@ public final class RegionStreamer implements RegionSource {
 	private final Set<Long> ticketed = new java.util.HashSet<>();
 	private final Set<Long> loadedChunks = new java.util.LinkedHashSet<>();
 	private int ticksSincePlayers;
+	private int ticksSinceList;
 	private final List<Protocol.CatalogTab> catalog;
 
 	private RegionStreamer(MinecraftServer server, ArTableConfig config, String minecraftVersion, String modVersion) {
@@ -164,6 +165,17 @@ public final class RegionStreamer implements RegionSource {
 				streamServer.resendChunk((int) (packed >> 32), (int) packed);
 			}
 		}
+		if (config.playersEnabled && ++ticksSinceList >= 20) {
+			ticksSinceList = 0;
+			List<Protocol.ListedPlayer> all = new ArrayList<>();
+			for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+				if (!p.isSpectator()) {
+					all.add(new Protocol.ListedPlayer(p.getUUID().toString(), p.getGameProfile().name(),
+							p.level().dimension().identifier().toString(), p.getX(), p.getY(), p.getZ()));
+				}
+			}
+			streamServer.broadcastPlayerList(all);
+		}
 		if (config.playersEnabled && ++ticksSincePlayers >= Math.max(1, config.playersIntervalTicks)) {
 			ticksSincePlayers = 0;
 			streamServer.broadcastEntities(visiblePlayers(), config.mobsEnabled ? visibleMobs() : List.of(),
@@ -243,23 +255,17 @@ public final class RegionStreamer implements RegionSource {
 				e.getBbWidth(), e.getBbHeight(), look == null ? null : look.key(), look == null ? 1f : look.scale(), block, item);
 	}
 
-	/** Players (not spectators or invisible ones) in the streamed level near any area a viewer watches. */
+	/**
+	 * Players (not spectators or invisible ones) in the streamed level; the stream server picks those near
+	 * each viewer's area, plus the one it follows wherever they are.
+	 */
 	private List<Protocol.PlayerInfo> visiblePlayers() {
-		List<Region> regions = watched;
 		List<Protocol.PlayerInfo> out = new ArrayList<>();
-		if (regions.isEmpty()) {
+		if (watched.isEmpty()) {
 			return out;
 		}
-		int margin = Math.max(0, config.playersMargin);
 		for (ServerPlayer p : level.players()) {
 			if (p.isSpectator() || p.isInvisible()) {
-				continue;
-			}
-			boolean near = false;
-			for (Region r : regions) {
-				near |= r.near(p.getX(), p.getY(), p.getZ(), margin);
-			}
-			if (!near) {
 				continue;
 			}
 			out.add(new Protocol.PlayerInfo(p.getUUID().toString(), p.getGameProfile().name(), p.getX(), p.getY(), p.getZ(),

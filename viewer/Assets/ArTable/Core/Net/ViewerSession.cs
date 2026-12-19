@@ -21,6 +21,8 @@ namespace ArTable.Core.Net
         public IReadOnlyList<PlayerInfo> Players { get; private set; } = new List<PlayerInfo>();
         /// <summary>Animals, monsters, dropped items and vehicles near the region, from the latest <c>entities</c> message.</summary>
         public IReadOnlyList<MobInfo> Mobs { get; private set; } = new List<MobInfo>();
+        /// <summary>Every player on the server, from the latest <c>player_list</c> (about once a second).</summary>
+        public IReadOnlyList<ListedPlayer> PlayerList { get; private set; } = new List<ListedPlayer>();
         /// <summary>Entity models by look key; they stay for the whole connection.</summary>
         public IReadOnlyDictionary<string, EntityModelInfo> EntityModels => _entityModels;
         private readonly Dictionary<string, EntityModelInfo> _entityModels = new Dictionary<string, EntityModelInfo>();
@@ -91,6 +93,9 @@ namespace ArTable.Core.Net
                         Players = ProtocolCodec.ParseEntities(msg);
                         Mobs = ProtocolCodec.ParseMobs(msg);
                         PlayersVersion++;
+                        break;
+                    case ProtocolCodec.PlayerListType:
+                        PlayerList = ProtocolCodec.ParsePlayerList(msg);
                         break;
                     case ProtocolCodec.EntityModelsType:
                         var entityModels = ProtocolCodec.ParseEntityModels(msg);

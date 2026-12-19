@@ -310,8 +310,8 @@ namespace ArTable.Viewer
             _textures.Update(_session.World.Textures); // before meshing, so new slices exist
             RebuildDirtySections();
             ApplyPlacement();
-            UpdatePan();
             _players.Update(_session.Players, _session.World.MeshFrame, _session.World.View, Camera.main, Time.deltaTime);
+            UpdatePan(); // after the figures move, so a followed player stays put in the middle
             _mobs.Update(_session.Mobs, _session.EntityModels, _session.World.Textures, _session.World.MeshFrame, _session.World.View, Time.deltaTime);
             SendPose();
             UpdateEditing();
@@ -335,6 +335,7 @@ namespace ArTable.Viewer
             {
                 if (!_panning)
                 {
+                    Follow(null, null); // grabbing the map takes over from following
                     _panning = true;
                     _panStartHand = hand;
                     _smoothHand = hand;
@@ -358,12 +359,72 @@ namespace ArTable.Viewer
                     _panning = false;
                     SaveView(world.View.Value);
                 }
-                _rest = Vector3.MoveTowards(_rest, Vector3.zero, 4f * Time.deltaTime); // settle on whole blocks
+                if (!FollowPlayer(world))
+                    _rest = Vector3.MoveTowards(_rest, Vector3.zero, 4f * Time.deltaTime); // settle on whole blocks
             }
 
             EnsureBuffer();
             FitTable();
             _content.localPosition = ContentOffset(world) + _rest;
+        }
+
+        private string _followId, _followName;
+        private bool _followSent = true;
+
+        /// <summary>The name of the player the view follows, or null.</summary>
+        public string FollowingName => _followId != null ? _followName : null;
+
+        /// <summary>Follows a player (keeps them in the middle of the table), or stops with null.</summary>
+        public void Follow(string playerId, string name)
+        {
+            if (playerId == _followId) return;
+            if (_followId != null && playerId == null && View.HasValue) SaveView(View.Value);
+            _followId = playerId;
+            _followName = name;
+            _followSent = false;
+            if (playerId != null) _desiredView = null;
+        }
+
+        /// <summary>The id of the player the view follows, or null.</summary>
+        public string FollowingId => _followId;
+
+        /// <summary>Every player on the server: those in this dimension nearest the view first, then the rest.</summary>
+        public List<ListedPlayer> FollowChoices()
+        {
+            Region? view = View;
+            if (!view.HasValue || _session.RegionInfo == null) return new List<ListedPlayer>();
+            Region v = view.Value;
+            return AreaControl.FollowChoices(_session.PlayerList, _session.RegionInfo.Dimension,
+                v.OriginX + v.SizeX / 2.0, v.OriginY + v.SizeY / 3.0, v.OriginZ + v.SizeZ / 2.0);
+        }
+
+        /// <summary>True if the player is in the dimension shown, so the view can follow them.</summary>
+        public bool CanFollow(ListedPlayer p) => _session.RegionInfo != null && p.Dimension == _session.RegionInfo.Dimension;
+
+        /// <summary>Follows a player from the list; one far away has their area loaded straight away.</summary>
+        public void Follow(ListedPlayer p)
+        {
+            if (p == null || !CanFollow(p) || !CanMoveArea || !View.HasValue) return;
+            Follow(p.Id, p.Name);
+            if (!_players.TryGetPosition(p.Id, out _, out _, out _))
+                _desiredView = AreaControl.FollowView(View.Value, p.X, p.Y, p.Z, LockHeight, out _, out _, out _);
+        }
+
+        /// <summary>Moves the view to keep the followed player in the middle. False when not following anyone visible.</summary>
+        private bool FollowPlayer(WorldStore world)
+        {
+            if (!_followSent && _connection != null && _connection.State == ConnectionState.Open &&
+                Send(ProtocolCodec.Follow(_followId)))
+                _followSent = true;
+            if (_followId == null || !CanMoveArea || !_players.TryGetPosition(_followId, out double x, out double y, out double z))
+                return false;
+            Region target = AreaControl.FollowView(world.View.Value, x, y, z, LockHeight, out float rx, out float ry, out float rz);
+            world.SetView(target); // kept inside what is loaded
+            Region shown = world.View.Value;
+            _rest = new Vector3(shown.OriginX == target.OriginX ? rx : 0, ry, shown.OriginZ == target.OriginZ ? rz : 0);
+            // beyond the loaded buffer (a teleport, or it is still coming): load around them, then show it
+            _desiredView = AreaControl.Inside(target, world.Region.Value) ? (Region?)null : target;
+            return true;
         }
 
         /// <summary>Puts the view's centre on the placement point (meshes are relative to the mesh origin).</summary>
@@ -573,6 +634,7 @@ namespace ArTable.Viewer
             }
             _connection = new WebSocketConnection(uri);
             _texturesRequested.Clear(); // a new connection: the server has forgotten what it sent
+            _followSent = _followId == null; // and who this viewer follows
             // come back to the saved view: ask for its buffer, and show the view once it arrives
             _desiredView = string.IsNullOrEmpty(_token) ? null : SavedArea();
             _bufferRequested = null;

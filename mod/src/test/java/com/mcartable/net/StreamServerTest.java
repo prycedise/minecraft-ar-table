@@ -369,6 +369,14 @@ class StreamServerTest {
 		serverThread.submit(() -> server.broadcastEntities(players, 2)).get();
 		List<Protocol.PlayerInfo> seen = Protocol.parseEntities(c.next());
 		assertEquals(List.of("near"), seen.stream().map(Protocol.PlayerInfo::id).toList());
+
+		// following a player: they come wherever they are
+		c.send(Protocol.follow("far"));
+		Thread.sleep(200); // the message is handled on the socket thread
+		serverThread.submit(() -> server.broadcastEntities(players, 2)).get();
+		seen = Protocol.parseEntities(c.next());
+		assertEquals(List.of("near", "far"), seen.stream().map(Protocol.PlayerInfo::id).toList());
+		assertNull(Protocol.parseFollow(Protocol.parse(Protocol.follow(null))));
 		c.closeBlocking();
 	}
 

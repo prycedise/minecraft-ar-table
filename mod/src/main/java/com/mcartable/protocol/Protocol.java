@@ -53,6 +53,65 @@ public final class Protocol {
 	}
 
 	public static final String REGION_REQUEST = "region_request";
+	public static final String FOLLOW = "follow";
+	public static final String PLAYER_LIST = "player_list";
+
+	/** A player anywhere on the server, for the viewer's follow list. Position in world coordinates. */
+	public record ListedPlayer(String id, String name, String dimension, double x, double y, double z) {}
+
+	/** Every player on the server (not spectators), positions to the whole block. */
+	public static String playerList(List<ListedPlayer> players) {
+		JsonObject o = message(PLAYER_LIST);
+		JsonArray arr = new JsonArray();
+		for (ListedPlayer p : players) {
+			JsonObject e = new JsonObject();
+			e.addProperty("id", p.id());
+			e.addProperty("name", p.name());
+			e.addProperty("dimension", p.dimension());
+			JsonObject position = new JsonObject();
+			position.addProperty("x", Math.round(p.x()));
+			position.addProperty("y", Math.round(p.y()));
+			position.addProperty("z", Math.round(p.z()));
+			e.add("position", position);
+			arr.add(e);
+		}
+		o.add("players", arr);
+		return GSON.toJson(o);
+	}
+
+	public static List<ListedPlayer> parsePlayerList(JsonObject o) throws ProtocolException {
+		expectType(o, PLAYER_LIST);
+		List<ListedPlayer> out = new ArrayList<>();
+		for (JsonElement el : o.getAsJsonArray("players")) {
+			JsonObject p = el.getAsJsonObject();
+			JsonObject v = p.getAsJsonObject("position");
+			out.add(new ListedPlayer(string(p, "id"), string(p, "name"), string(p, "dimension"),
+					number(v, "x"), number(v, "y"), number(v, "z")));
+		}
+		return out;
+	}
+
+	/** The viewer follows a player (UUID), or stops with null: that player is then always in its entities. */
+	public static String follow(String player) {
+		JsonObject o = message(FOLLOW);
+		if (player != null) {
+			o.addProperty("player", player);
+		}
+		return GSON.toJson(o);
+	}
+
+	/** The followed player's UUID, or null to stop. */
+	public static String parseFollow(JsonObject o) throws ProtocolException {
+		expectType(o, FOLLOW);
+		JsonElement p = o.get("player");
+		if (p == null || p.isJsonNull()) {
+			return null;
+		}
+		if (!p.isJsonPrimitive() || p.getAsString().length() > 64) {
+			throw new ProtocolException("'player' must be a player id");
+		}
+		return p.getAsString();
+	}
 
 	public static final String BREAK = "break";
 	public static final String PLACE = "place";

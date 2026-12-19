@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using ArTable.Core.Protocol;
 
 namespace ArTable.Core.World
 {
@@ -82,6 +84,48 @@ namespace ArTable.Core.World
         public static bool Inside(Region inner, Region outer) =>
             inner.OriginX >= outer.OriginX && inner.MaxX <= outer.MaxX && inner.OriginY >= outer.OriginY &&
             inner.MaxY <= outer.MaxY && inner.OriginZ >= outer.OriginZ && inner.MaxZ <= outer.MaxZ;
+
+        /// <summary>
+        /// The follow list: players in <paramref name="dimension"/> nearest first (from the point given, the
+        /// view's centre), then players elsewhere by name, who cannot be followed from here.
+        /// </summary>
+        public static List<ListedPlayer> FollowChoices(IEnumerable<ListedPlayer> players, string dimension, double x, double y, double z)
+        {
+            double Distance(ListedPlayer p) => (p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y) + (p.Z - z) * (p.Z - z);
+            return players
+                .OrderBy(p => p.Dimension == dimension ? 0 : 1)
+                .ThenBy(p => p.Dimension == dimension ? Distance(p) : 0)
+                .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>How far (blocks) a followed player's feet may move up or down before the view follows (jumps don't).</summary>
+        public const int FollowHeightSlack = 3;
+
+        /// <summary>
+        /// The view of the same size that keeps a player at (<paramref name="x"/>, <paramref name="y"/>,
+        /// <paramref name="z"/>) in the middle, feet a third of the way up; <paramref name="keepHeight"/> leaves the
+        /// height alone. Whole blocks move the view; the rest is the smooth offset for the miniature (mesh space,
+        /// as for <see cref="DragView"/>), so the player glides instead of hopping block to block.
+        /// </summary>
+        public static Region FollowView(Region current, double x, double y, double z, bool keepHeight,
+            out float restX, out float restY, out float restZ)
+        {
+            double ox = x - current.SizeX / 2.0, oz = z - current.SizeZ / 2.0;
+            int vx = (int)Math.Floor(ox + 0.5), vz = (int)Math.Floor(oz + 0.5);
+            int vy = current.OriginY;
+            if (!keepHeight)
+            {
+                double wanted = y - current.SizeY / 3.0;
+                if (wanted > vy + FollowHeightSlack) vy = (int)Math.Floor(wanted) - FollowHeightSlack;
+                else if (wanted < vy - FollowHeightSlack) vy = (int)Math.Ceiling(wanted) + FollowHeightSlack;
+            }
+            // the view a fraction further along moves the content back by that fraction (see Pan)
+            restX = -(float)(ox - vx);
+            restY = 0;
+            restZ = (float)(oz - vz);
+            return new Region(vx, vy, vz, current.SizeX, current.SizeY, current.SizeZ);
+        }
 
         /// <summary>How far past half a block a drag must go before the view steps, so a trembling hand does not flip it.</summary>
         public const float DragHysteresis = 0.2f;

@@ -56,6 +56,10 @@ public class StreamServer extends WebSocketServer {
 		volatile Region region;
 		/** The last entities message sent to this viewer (null: send the next one). Server thread only. */
 		String lastEntities;
+		/** The last player_list sent. Server thread only. */
+		String lastPlayerList;
+		/** The player this viewer follows (UUID), always sent to it wherever they are; null for none. */
+		volatile String follow;
 		/** True if the viewer's hello carried the right password. */
 		volatile boolean canEdit;
 		/** Block states and texture names this viewer already has. Server thread only. */
@@ -170,6 +174,13 @@ public class StreamServer extends WebSocketServer {
 			case Protocol.EDIT -> handleEdit(conn, session, msg);
 			case Protocol.TEXTURES_REQUEST -> handleTexturesRequest(conn, session, msg);
 			case Protocol.REGION_REQUEST -> handleRegionRequest(conn, session, msg);
+			case Protocol.FOLLOW -> {
+				try {
+					session.follow = Protocol.parseFollow(msg); // the next entities message includes them
+				} catch (ProtocolException e) {
+					conn.send(Protocol.error("bad follow: " + e.getMessage()));
+				}
+			}
 			case Protocol.HELLO -> conn.send(Protocol.error("already said hello"));
 			default -> conn.send(Protocol.error("unknown message type '" + type + "'"));
 		}
@@ -524,7 +535,7 @@ public class StreamServer extends WebSocketServer {
 			Region region = regionOf(s);
 			List<Protocol.PlayerInfo> near = new ArrayList<>();
 			for (Protocol.PlayerInfo p : players) {
-				if (region.near(p.x(), p.y(), p.z(), margin)) {
+				if (region.near(p.x(), p.y(), p.z(), margin) || p.id().equals(s.follow)) {
 					near.add(p);
 				}
 			}
@@ -538,6 +549,18 @@ public class StreamServer extends WebSocketServer {
 			String message = Protocol.entities(near, nearMobs);
 			if (!message.equals(s.lastEntities)) {
 				s.lastEntities = message;
+				conn.send(message);
+			}
+		}
+	}
+
+	/** Sends every viewer the server's players for its follow list, when it changed. Server thread. */
+	public void broadcastPlayerList(List<Protocol.ListedPlayer> players) {
+		String message = Protocol.playerList(players);
+		for (WebSocket conn : readyViewers()) {
+			Session s = conn.getAttachment();
+			if (!message.equals(s.lastPlayerList)) {
+				s.lastPlayerList = message;
 				conn.send(message);
 			}
 		}
