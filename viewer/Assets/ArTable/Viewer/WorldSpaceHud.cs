@@ -1,0 +1,332 @@
+using System;
+using System.Collections.Generic;
+using ArTable.Core.Net;
+using ArTable.Viewer.Platform;
+using UnityEngine;
+
+namespace ArTable.Viewer
+{
+    /// <summary>
+    /// The HUD for headsets, where screen-space GUI is not visible: a small panel in the world
+    /// (usually above the left controller) with the status, the platform hint and buttons. The platform
+    /// layer feeds it a pointer ray each frame through <see cref="Point"/>. The server address is typed on
+    /// a number pad on the panel (the system keyboard hides what is typed), and remembered like the phone HUD.
+    /// </summary>
+    public sealed class WorldSpaceHud : MonoBehaviour
+    {
+        private const string UrlPrefKey = "artable.serverUrl";
+        private const float Width = 0.24f;          // metres
+        private const float LineHeight = 0.0088f; // TextMesh line at fontSize 48, characterSize 0.0016
+        private const float ButtonHeight = 0.026f;
+        private const float Gap = 0.005f;
+        private const float Margin = 0.008f;
+
+        [SerializeField] private RegionViewer viewer;
+        [Tooltip("What the panel follows, e.g. the left controller. Floats in front of the camera if empty.")]
+        [SerializeField] private Transform follow;
+        [SerializeField] private Vector3 followOffset = new Vector3(0f, 0.09f, 0.03f);
+        [SerializeField] private Material textMaterial;
+        [SerializeField] private Material panelMaterial;
+
+        private readonly List<Button> _buttons = new List<Button>();
+        private TextMesh _text;
+        private Transform _panel;
+        private TouchScreenKeyboard _keyboard;
+        private Button _hovered;
+        private bool _editing;     // the number pad is showing
+        private string _draft = "";
+
+        private sealed class Button
+        {
+            public string Id;
+            public bool Pad;     // part of the number pad
+            public int Columns;  // buttons sharing its row
+            public Transform Root;
+            public BoxCollider Collider;
+            public TextMesh Label;
+            public Renderer Background;
+            public Action OnPress;
+        }
+
+        public Transform Follow { get => follow; set => follow = value; }
+
+        private void Start()
+        {
+            if (viewer == null) viewer = FindAnyObjectByType<RegionViewer>();
+            string saved = PlayerPrefs.GetString(UrlPrefKey, "");
+            if (!string.IsNullOrEmpty(saved) && viewer != null) viewer.ServerUrl = saved;
+            Build();
+        }
+
+        /// <summary>
+        /// Called by the platform layer with its pointer ray. Returns true if the ray is on the panel, in
+        /// which case <paramref name="pressed"/> (the select button went down this frame) presses a button
+        /// and the platform should not use the press itself.
+        /// </summary>
+        public bool Point(Ray ray, bool pressed, out float distance)
+        {
+            distance = 0f;
+            _hovered = null;
+            if (_panel == null || !_panel.gameObject.activeInHierarchy) return false;
+
+            bool onPanel = false;
+            float best = float.MaxValue;
+            foreach (Button b in _buttons)
+            {
+                if (!b.Root.gameObject.activeSelf || !b.Collider.Raycast(ray, out RaycastHit hit, 5f)) continue;
+                if (hit.distance < best)
+                {
+                    best = hit.distance;
+                    _hovered = b;
+                }
+            }
+            if (_hovered != null)
+            {
+                onPanel = true;
+                distance = best;
+            }
+            else if (_panelCollider != null && _panelCollider.Raycast(ray, out RaycastHit panelHit, 5f))
+            {
+                onPanel = true;
+                distance = panelHit.distance;
+            }
+
+            if (pressed && _hovered != null) _hovered.OnPress?.Invoke();
+            return onPanel;
+        }
+
+        private BoxCollider _panelCollider;
+
+        private void Build()
+        {
+            _panel = new GameObject("World HUD panel").transform;
+            _panel.SetParent(transform, false);
+
+            var background = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            background.name = "Background";
+            Destroy(background.GetComponent<Collider>());
+            background.transform.SetParent(_panel, false);
+            background.GetComponent<Renderer>().sharedMaterial = panelMaterial;
+            _panelCollider = _panel.gameObject.AddComponent<BoxCollider>();
+
+            _text = CreateText(_panel, "Status", TextAnchor.UpperLeft, 0.0016f);
+            _text.transform.localPosition = new Vector3(-Width / 2 + 0.008f, 0f, -0.001f);
+
+            AddButton("action", "", () => (viewer.Platform as IPlatformHud)?.OnAction());
+            AddButton("server", "Server address...", StartEditing);
+
+            foreach (string key in new[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0" })
+                AddButton("key" + key, key, () => Type(key), pad: true, columns: 3);
+            AddButton("back", "Delete", () => { if (_draft.Length > 0) _draft = _draft.Substring(0, _draft.Length - 1); }, pad: true, columns: 3);
+            AddButton("clear", "Clear", () => _draft = "", pad: true, columns: 3);
+            AddButton("colon", ": port", () => Type(":"), pad: true, columns: 3);
+            AddButton("keyboard", "Keyboard", OpenKeyboard, pad: true, columns: 3);
+            AddButton("cancel", "Cancel", () => _editing = false, pad: true, columns: 2);
+            AddButton("connect", "Connect", Connect, pad: true, columns: 2);
+        }
+
+        private void StartEditing()
+        {
+            _draft = ServerAddress.Shorten(viewer.ServerUrl);
+            _editing = true;
+        }
+
+        private void Type(string s)
+        {
+            if (_draft.Length < 64) _draft += s;
+        }
+
+        private void Connect()
+        {
+            string url = ServerAddress.Normalise(_draft);
+            if (url.Length == 0) return;
+            viewer.ServerUrl = url;
+            PlayerPrefs.SetString(UrlPrefKey, url);
+            PlayerPrefs.Save();
+            _editing = false;
+        }
+
+        private void AddButton(string id, string label, Action onPress, bool pad = false, int columns = 1)
+        {
+            var root = new GameObject("Button " + id).transform;
+            root.SetParent(_panel, false);
+            var bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(bg.GetComponent<Collider>());
+            bg.transform.SetParent(root, false);
+            float width = ButtonWidth(columns);
+            bg.transform.localScale = new Vector3(width, ButtonHeight, 1f);
+            var renderer = bg.GetComponent<Renderer>();
+            renderer.sharedMaterial = panelMaterial;
+            var collider = root.gameObject.AddComponent<BoxCollider>();
+            collider.size = new Vector3(width, ButtonHeight, 0.004f);
+            TextMesh text = CreateText(root, label, TextAnchor.MiddleCenter, 0.0018f);
+            text.transform.localPosition = new Vector3(0f, 0f, -0.002f);
+            _buttons.Add(new Button { Id = id, Pad = pad, Columns = columns, Root = root, Collider = collider, Label = text, Background = renderer, OnPress = onPress });
+        }
+
+        private static float ButtonWidth(int columns) => (Width - 2 * Margin - (columns - 1) * Gap) / columns;
+
+        private TextMesh CreateText(Transform parent, string value, TextAnchor anchor, float size)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            var mesh = go.AddComponent<TextMesh>();
+            mesh.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            mesh.fontSize = 48;
+            mesh.characterSize = size; // line height is about fontSize * characterSize / 10
+            mesh.anchor = anchor;
+            mesh.alignment = anchor == TextAnchor.MiddleCenter ? TextAlignment.Center : TextAlignment.Left;
+            mesh.color = Color.white;
+            mesh.text = value;
+            var renderer = go.GetComponent<MeshRenderer>();
+            var material = textMaterial != null ? new Material(textMaterial) : new Material(Shader.Find("ArTable/WorldText"));
+            material.mainTexture = mesh.font.material.mainTexture;
+            renderer.sharedMaterial = material;
+            return mesh;
+        }
+
+        private void OpenKeyboard()
+        {
+            if (_keyboard != null && _keyboard.active) return;
+            _keyboard = TouchScreenKeyboard.Open(_draft, TouchScreenKeyboardType.URL, false, false, false, false,
+                "Minecraft PC address, e.g. 192.168.0.22");
+        }
+
+        private void LateUpdate()
+        {
+            if (viewer == null || _panel == null) return;
+            PollKeyboard();
+            Position();
+            Refresh();
+        }
+
+        private void PollKeyboard()
+        {
+            if (_keyboard == null) return;
+            // the keyboard only fills in the draft; Connect on the pad uses it
+            if (_keyboard.status == TouchScreenKeyboard.Status.Visible)
+            {
+                if (_keyboard.text != null) _draft = _keyboard.text; // live preview on the panel
+            }
+            else
+            {
+                if (_keyboard.status == TouchScreenKeyboard.Status.Done && _keyboard.text != null) _draft = _keyboard.text.Trim();
+                _keyboard = null; // done, cancelled or lost focus
+            }
+        }
+
+        private void Position()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            Vector3 position = follow != null
+                ? follow.TransformPoint(followOffset)
+                : cam.transform.position + cam.transform.forward * 0.6f - cam.transform.up * 0.15f;
+            // face the eyes; TextMesh reads correctly when the panel's +Z points away from the viewer
+            Vector3 away = position - cam.transform.position;
+            if (away.sqrMagnitude < 1e-6f) return;
+            transform.SetPositionAndRotation(position, Quaternion.LookRotation(away, Vector3.up));
+        }
+
+        private void Refresh()
+        {
+            var platformHud = viewer.Platform as IPlatformHud;
+            var session = viewer.Session;
+            var region = session.RegionInfo;
+            var lines = new List<string>
+            {
+                $"AR Table ({viewer.Platform?.DisplayName}) - {viewer.Status}",
+                viewer.ServerUrl,
+            };
+            if (_editing)
+            {
+                lines.Add("");
+                lines.Add("Minecraft PC address:");
+                lines.Add("> " + _draft + (Time.unscaledTime % 1f < 0.5f ? "_" : " "));
+                lines.Add("Port " + ServerAddress.DefaultPort + " is added unless you type one.");
+            }
+            else if (region != null)
+                lines.Add($"Region {region.Region}  {session.SectionsReceived}/{region.SectionCount} sections");
+            if (session.LastError != null) lines.Add("Error: " + Shorten(session.LastError, 60));
+            if (!_editing && platformHud?.Hint != null)
+            {
+                lines.Add("");
+                lines.AddRange(Wrap(platformHud.Hint, 44));
+            }
+            if (!_editing && platformHud?.Controls != null)
+            {
+                lines.Add("");
+                lines.AddRange(Wrap(platformHud.Controls, 48));
+            }
+            _text.text = string.Join("\n", lines);
+
+            // layout: text block, then buttons, top to bottom
+            float textHeight = lines.Count * LineHeight;
+            float top = Margin;
+            _text.transform.localPosition = new Vector3(-Width / 2 + Margin, -top, -0.001f);
+            float y = -top - textHeight - 0.006f;
+            int column = 0;
+            foreach (Button b in _buttons)
+            {
+                string label = b.Id == "action" ? platformHud?.ActionLabel : b.Label.text;
+                bool visible = b.Pad == _editing && !string.IsNullOrEmpty(label);
+                b.Root.gameObject.SetActive(visible);
+                if (!visible) continue;
+                if (b.Id == "action") b.Label.text = label;
+                // buttons fill rows left to right; a button with a different column count starts a new row
+                if (column > 0 && (column >= b.Columns || b.Columns != _lastColumns))
+                {
+                    y -= ButtonHeight + Gap;
+                    column = 0;
+                }
+                float w = ButtonWidth(b.Columns);
+                float x = -Width / 2 + Margin + w / 2 + column * (w + Gap);
+                b.Root.localPosition = new Vector3(x, y - ButtonHeight / 2, -0.0005f);
+                SetColor(b.Background, b == _hovered ? new Color(0.25f, 0.55f, 0.95f, 0.95f) : new Color(0.2f, 0.22f, 0.27f, 0.95f));
+                _lastColumns = b.Columns;
+                column++;
+            }
+            if (column > 0) y -= ButtonHeight + Gap;
+            float height = -y + 0.004f;
+
+            // the panel's bottom edge is at the follow point; background and collider cover everything
+            Transform bg = _panel.Find("Background");
+            SetColor(bg.GetComponent<Renderer>(), new Color(0.08f, 0.09f, 0.12f, 0.85f));
+            bg.localScale = new Vector3(Width, height, 1f);
+            bg.localPosition = new Vector3(0f, -height / 2, 0f);
+            _panelCollider.size = new Vector3(Width, height, 0.004f);
+            _panelCollider.center = new Vector3(0f, -height / 2, 0f);
+            _panel.localPosition = new Vector3(0f, height, 0f);
+        }
+
+        private int _lastColumns;
+        private MaterialPropertyBlock _block;
+
+        private void SetColor(Renderer r, Color c)
+        {
+            if (_block == null) _block = new MaterialPropertyBlock();
+            _block.SetColor("_Color", c);
+            r.SetPropertyBlock(_block);
+        }
+
+        private static string Shorten(string s, int max) => s.Length <= max ? s : s.Substring(0, max - 3) + "...";
+
+        private static IEnumerable<string> Wrap(string text, int width)
+        {
+            foreach (string paragraph in text.Split('\n'))
+            {
+                string line = "";
+                foreach (string word in paragraph.Split(' '))
+                {
+                    if (line.Length > 0 && line.Length + 1 + word.Length > width)
+                    {
+                        yield return line;
+                        line = word;
+                    }
+                    else line = line.Length == 0 ? word : line + " " + word;
+                }
+                yield return line;
+            }
+        }
+    }
+}

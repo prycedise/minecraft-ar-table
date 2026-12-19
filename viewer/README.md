@@ -1,11 +1,13 @@
 # AR Table viewer (Unity)
 
-Unity 6000.7.1f1 (Unity 6 LTS), built-in render pipeline, classic input.
+Unity 6000.7.1f1 (Unity 6 LTS), built-in render pipeline. AR Foundation 6.7.1 with Google ARCore 6.7.1.
+Active Input Handling is **Both**: AR Foundation's camera tracking uses the Input System, the viewer's
+own touch and mouse input the classic `Input` class.
 
 ## Run the desktop viewer
 1. Start Minecraft with the mod (`mod/`: `.\gradlew.bat runClient`) and open a world.
 2. Open this folder in Unity Hub (**Add > Add project from disk**), open `Assets/Scenes/DesktopViewer.unity`, press **Play**.
-3. The viewer connects to `ws://localhost:8765` (change it on the **AR Table** object, `RegionViewer` component).
+3. The viewer connects to `ws://localhost:8765`. Change it in the status box (**More**, type, **Connect**); it is remembered.
 
 No Minecraft handy? `cd mod; .\gradlew.bat fakeServer` serves a small made-up world on the same address.
 
@@ -13,21 +15,74 @@ Controls: right-drag orbits, middle-drag pans, scroll zooms, **F** reframes. A s
 top-left shows the connection, region, sections and triangle count. The viewer reconnects by itself
 if Minecraft is restarted.
 
+## Run on Meta Quest (mixed reality)
+Quest 2, Pro, 3 and 3S, through Unity OpenXR: Meta 2.7.0 (passthrough, Space Setup planes, anchors).
+Needs the Android Build Support module and the headset in developer mode (Meta Horizon phone app >
+Devices > Headset settings > Developer mode), connected by USB with debugging allowed in the headset.
+
+1. In the headset, run Space Setup (**Settings > Environment Setup > Space Setup**, the name varies with
+   the Horizon OS version) and mark your table, so the app
+   can find it. Without that you can still place the miniature by touching the table with the controller.
+2. **AR Table > Set Up Meta Quest** (Vulkan, API 32+, OpenXR with the Meta Quest features and Touch
+   controllers, `Assets/Scenes/QuestViewer.unity` first in the build list). It turns ARCore off:
+   Android allows one XR provider at a time. **AR Table > Set Up Android AR** switches back.
+3. Build: **File > Build Profiles > Android > Build And Run**, or headless
+   `Unity.exe -batchmode -quit -projectPath viewer -buildTarget Android -executeMethod ArTable.EditorTools.SceneSetup.BuildAndroidApk`
+   then `adb install -r viewer/Builds/ArTable.apk`.
+4. In the headset (Library > Unknown sources > AR Table): allow **spatial data**, then on the panel
+   above your left hand point at **Server address...**, type the PC's IP on the number pad and press
+   **Connect** (port 8765 is added unless you type one; **Keyboard** opens the system keyboard for a PC name).
+   Point the right controller at the table and pull the trigger.
+
+Hands or controllers both work (OpenXR Hand Interaction Profile and Oculus Touch profile); for hands,
+hand tracking must be on in the headset settings. A pinch while pointing is the trigger.
+- Right hand points (laser). Pinch: place the miniature, or press a panel button.
+- Pinch with both hands: pull apart or together to resize, twist the pair to turn the miniature.
+- **Move miniature** on the panel places it again.
+- Controllers also: right thumbstick left/right turns, up/down resizes, **B** places again.
+
+## Run on an Android phone (AR)
+Note: ARCore only runs on phones Google has certified. On others the session fails ("Device is not
+supported") and Unity's ARCore plugin can crash; there is nothing the app can do about that.
+
+Needs Unity's **Android Build Support** module (with OpenJDK and Android SDK & NDK) and a phone that
+supports ARCore, with Developer options and USB debugging on.
+
+1. The phone and the Minecraft PC must be on the same network. The mod listens on all interfaces by
+   default (`bindAddress` 0.0.0.0 in `config/artable.json`); allow Java through the Windows firewall
+   for private networks when Windows asks. Anyone on that network can then read the region.
+2. Set-up (once, or after changing AR settings): **AR Table > Set Up Android AR**. It sets the Android
+   player settings (IL2CPP, ARM64, OpenGL ES 3, API 26+), enables ARCore in XR Plug-in Management
+   (Required, depth Optional) and creates `Assets/Scenes/ArViewer.unity` as the first build scene.
+3. **File > Build Profiles > Android > Switch Platform**, plug the phone in, **Build And Run**.
+4. On the phone: tap **More**, type the PC's IP address (e.g. `192.168.1.20`, find it with `ipconfig`),
+   tap **Connect**. Move the phone slowly over the table until blue patches appear, then tap one.
+
+The miniature is anchored where you tapped, at 1:50 (one block = 2 cm), facing away from you, so
+Minecraft north points away. Pinch to resize, twist two fingers to turn it, **Move miniature** to place
+it again. Plane detection stops once it is placed, to save battery.
+
 ## Layout
 ```
 Assets/ArTable/Core      Plain C# (no UnityEngine): protocol, world store, WebSocket client, greedy mesher
-Assets/ArTable/Viewer    Unity side: RegionViewer, mesh upload, shader, platform layer (desktop for now)
+Assets/ArTable/Viewer    Unity side: RegionViewer, HUD, mesh upload, shader, IPlatformLayer + desktop layer
+Assets/ArTable/Platform/ARFoundation   Phone AR layer (planes, tap to place, anchor) and its set-up menu
+Assets/ArTable/Platform/MetaQuest      Quest layer (passthrough, controller laser, world-space HUD) and its set-up menu
 Assets/ArTable/Editor    AR Table > Create Desktop Viewer Scene
+Assets/XR                XR Plug-in Management and ARCore settings (generated by the set-up menu)
 Assets/ArTable/Tests     EditMode tests for Core (NUnit)
 DotNet/                  Optional: compile and test Core with the .NET SDK, without Unity
 ```
 `ArTable.Core` has `noEngineReferences` set, so meshing and networking cannot depend on Unity or AR
-classes. Device specifics go behind `IPlatformLayer` (`Viewer/Platform`).
+classes. Device specifics go behind `IPlatformLayer` (`Viewer/Platform`); only
+the `ArTable.Platform.*` assemblies reference AR Foundation, OpenXR or ARCore, and each compiles only
+when its package is installed, so a HoloLens layer can be added the same way.
 
 ## Coordinates
 Minecraft is right-handed, Unity left-handed. The mesher converts once:
 `unity = (x - originX, y - originY, -(z - originZ))`, so Minecraft north is Unity +Z and nothing is mirrored.
-The region is centred on the placement point, bottom at y = 0, one Unity unit per block on desktop.
+The region is centred on the placement point, bottom at y = 0, one Unity unit per block on desktop and
+`unitsPerBlock` metres per block in AR (0.02 by default).
 
 ## Tests
 - In Unity: **Window > General > Test Runner > EditMode > Run All**.

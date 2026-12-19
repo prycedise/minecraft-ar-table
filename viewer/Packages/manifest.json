@@ -44,6 +44,10 @@
                          "com.unity.nuget.newtonsoft-json":  "3.2.2",
                          "com.unity.test-framework":  "1.9.0",
                          "com.unity.ugui":  "2.7.0",
-                         "com.unity.xr.legacyinputhelpers":  "6.0.0"
+                         "com.unity.xr.arcore":  "6.7.1",
+                         "com.unity.xr.arfoundation":  "6.7.1",
+                         "com.unity.xr.legacyinputhelpers":  "6.0.0",
+                         "com.unity.xr.meta-openxr":  "2.7.0",
+                         "com.unity.xr.openxr":  "1.18.1"
                      }
 }

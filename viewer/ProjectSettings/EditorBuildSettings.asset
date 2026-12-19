@@ -6,6 +6,16 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/QuestViewer.unity
+    guid: ff835350b50d19d4e874889ec02ef794
+  - enabled: 1
+    path: Assets/Scenes/ArViewer.unity
+    guid: 1e5c85edac53c95478f3aeadcb557e41
+  - enabled: 1
     path: Assets/Scenes/DesktopViewer.unity
     guid: 0d1695090173dc641be1549f246699a5
-  m_configObjects: {}
+  m_configObjects:
+    UnityEditor.XR.ARCore.ARCoreSettings: {fileID: 11400000, guid: 61843747eff595e46a0ec56e85f709be, type: 2}
+    com.unity.xr.arfoundation.simulation_settings: {fileID: 11400000, guid: c8e0a4b1b150e0a4e9fcb4f4d023d34d, type: 2}
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: e977247d372973e449882f895560661e, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 8f298e1429ea1dc43936d8328e194054, type: 2}

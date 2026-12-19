@@ -3,8 +3,13 @@ using UnityEngine;
 namespace ArTable.Viewer.Platform
 {
     /// <summary>Editor/desktop stand-in: the miniature sits at the scene origin at one unit per block.</summary>
-    public sealed class DesktopPlatformLayer : MonoBehaviour, IPlatformLayer
+    public sealed class DesktopPlatformLayer : MonoBehaviour, IPlatformLayer, IPlatformHud
     {
+        public string Hint => null;
+        public string ActionLabel => null;
+        public void OnAction() { }
+        public string Controls => "Right-drag: orbit   Middle-drag: pan   Scroll: zoom   F: frame";
+
         [Tooltip("Unity units per Minecraft block. 1 is easiest to look at in the editor; 0.02 is the planned AR size.")]
         [SerializeField] private float unitsPerBlock = 1f;
 

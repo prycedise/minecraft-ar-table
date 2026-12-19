@@ -3,6 +3,7 @@
     "rootNamespace": "ArTable.Tests",
     "references": [
         "ArTable.Core",
+        "ArTable.Viewer",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

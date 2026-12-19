@@ -34,8 +34,6 @@ namespace ArTable.Viewer
         [Tooltip("A component implementing IPlatformLayer. Uses one on this GameObject if empty.")]
         [SerializeField] private MonoBehaviour platformLayer;
 
-        [SerializeField] private bool showStatus = true;
-
         private readonly ViewerSession _session = new ViewerSession();
         private readonly GreedyMesher _mesher = new GreedyMesher();
         private readonly MeshBuffers _buffers = new MeshBuffers();
@@ -54,6 +52,26 @@ namespace ArTable.Viewer
 
         public ViewerSession Session => _session;
         public Transform Content => _content;
+        public IPlatformLayer Platform => _platform;
+        /// <summary>One-line connection state for display.</summary>
+        public string Status => _status;
+        public int MeshCount => _sectionObjects.Count;
+        public int TriangleCount => _triangles;
+
+        /// <summary>WebSocket address of the mod. Setting a new one drops the connection and reconnects at once.</summary>
+        public string ServerUrl
+        {
+            get => serverUrl;
+            set
+            {
+                value = value?.Trim();
+                if (string.IsNullOrEmpty(value) || value == serverUrl) return;
+                serverUrl = value;
+                _connection?.Dispose();
+                _connection = null;
+                _nextConnectTime = 0f;
+            }
+        }
 
         /// <summary>Raised when a new region arrives (position or size may have changed).</summary>
         public event Action RegionChanged;
@@ -106,6 +124,9 @@ namespace ArTable.Viewer
                 Debug.LogWarning("RegionViewer: no IPlatformLayer found, adding DesktopPlatformLayer");
                 _platform = gameObject.AddComponent<DesktopPlatformLayer>();
             }
+            // scenes made before the HUD had its own component get one here
+            if (Application.isPlaying && FindAnyObjectByType<ViewerHud>() == null && FindAnyObjectByType<WorldSpaceHud>() == null)
+                gameObject.AddComponent<ViewerHud>();
             if (blockMaterial == null)
             {
                 Shader shader = Shader.Find("ArTable/VertexColor");
@@ -258,22 +279,6 @@ namespace ArTable.Viewer
             // the connection was already closed in OnDisable, which Unity calls first
             foreach (var mf in _sectionObjects.Values)
                 if (mf != null) Destroy(mf.sharedMesh);
-        }
-
-        private void OnGUI()
-        {
-            if (!showStatus) return;
-            var region = _session.RegionInfo;
-            string text = $"AR Table viewer ({_platform?.DisplayName})\n" +
-                          $"Server: {serverUrl}\nStatus: {_status}\n" +
-                          (region != null
-                              ? $"Region: {region.Region}\n{region.Dimension}\n" +
-                                $"Sections: {_session.SectionsReceived}/{region.SectionCount}, meshes: {_sectionObjects.Count}, triangles: {_triangles}\n"
-                              : "") +
-                          (_session.LastError != null ? $"Last error: {_session.LastError}\n" : "") +
-                          "Right-drag: orbit   Middle-drag: pan   Scroll: zoom   F: frame";
-            GUI.Box(new Rect(10, 10, 460, region != null ? 150 : 90), GUIContent.none);
-            GUI.Label(new Rect(18, 14, 450, 145), text);
         }
     }
 }

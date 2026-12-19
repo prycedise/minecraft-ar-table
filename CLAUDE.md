@@ -3,7 +3,7 @@
 ## Goal
 Show a small, live region of a Minecraft Java Edition world as a miniature on a real table, using AR. A Fabric mod streams the world to a Unity app. Heavy work happens on the PC. The AR device only renders and sends input.
 
-First target: Android phone (ARCore). Later target: HoloLens 1 (gaze/air-tap, weak hardware). Keep the AR layer swappable.
+First target: Meta Quest 2 (passthrough mixed reality through Unity OpenXR: Meta), chosen after the available phone turned out not to be ARCore-certified. An Android phone (ARCore) layer also exists. Later target: HoloLens 1 (gaze/air-tap, weak hardware). Keep the AR layer swappable.
 
 ## Repo layout
 ```

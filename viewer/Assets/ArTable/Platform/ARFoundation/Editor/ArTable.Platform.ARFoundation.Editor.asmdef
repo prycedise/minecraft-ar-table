@@ -1,0 +1,31 @@
+{
+    "name": "ArTable.Platform.ARFoundation.Editor",
+    "rootNamespace": "ArTable.EditorTools",
+    "references": [
+        "ArTable.Viewer",
+        "ArTable.Editor",
+        "ArTable.Platform.ARFoundation",
+        "Unity.XR.ARFoundation",
+        "Unity.XR.ARSubsystems",
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor",
+        "Unity.XR.ARCore",
+        "Unity.XR.ARCore.Editor",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [ "ARTABLE_ARFOUNDATION", "ARTABLE_ARCORE" ],
+    "versionDefines": [
+        { "name": "com.unity.xr.arfoundation", "expression": "6.0.0", "define": "ARTABLE_ARFOUNDATION" },
+        { "name": "com.unity.xr.arcore", "expression": "6.0.0", "define": "ARTABLE_ARCORE" }
+    ],
+    "noEngineReferences": false
+}

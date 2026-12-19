@@ -1,0 +1,32 @@
+{
+    "name": "ArTable.Platform.MetaQuest.Editor",
+    "rootNamespace": "ArTable.EditorTools",
+    "references": [
+        "ArTable.Viewer",
+        "ArTable.Editor",
+        "ArTable.Platform.MetaQuest",
+        "Unity.XR.ARFoundation",
+        "Unity.XR.ARSubsystems",
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor",
+        "Unity.XR.OpenXR",
+        "Unity.XR.OpenXR.Editor",
+        "Unity.XR.OpenXR.Features.MetaQuestSupport",
+        "Unity.XR.MetaOpenXR",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [ "ARTABLE_META_OPENXR" ],
+    "versionDefines": [
+        { "name": "com.unity.xr.meta-openxr", "expression": "2.0.0", "define": "ARTABLE_META_OPENXR" }
+    ],
+    "noEngineReferences": false
+}

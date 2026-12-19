@@ -1,0 +1,21 @@
+{
+    "name": "ArTable.Platform.ARFoundation",
+    "rootNamespace": "ArTable.Platform.ARFoundation",
+    "references": [
+        "ArTable.Viewer",
+        "Unity.XR.ARFoundation",
+        "Unity.XR.ARSubsystems",
+        "Unity.XR.CoreUtils"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [ "ARTABLE_ARFOUNDATION" ],
+    "versionDefines": [
+        { "name": "com.unity.xr.arfoundation", "expression": "6.0.0", "define": "ARTABLE_ARFOUNDATION" }
+    ],
+    "noEngineReferences": false
+}

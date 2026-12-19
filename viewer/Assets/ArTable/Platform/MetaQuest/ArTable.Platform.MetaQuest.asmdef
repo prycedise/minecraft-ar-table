@@ -1,0 +1,22 @@
+{
+    "name": "ArTable.Platform.MetaQuest",
+    "rootNamespace": "ArTable.Platform.MetaQuest",
+    "references": [
+        "ArTable.Viewer",
+        "Unity.XR.ARFoundation",
+        "Unity.XR.ARSubsystems",
+        "Unity.XR.CoreUtils",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [ "ARTABLE_META_OPENXR" ],
+    "versionDefines": [
+        { "name": "com.unity.xr.meta-openxr", "expression": "2.0.0", "define": "ARTABLE_META_OPENXR" }
+    ],
+    "noEngineReferences": false
+}
