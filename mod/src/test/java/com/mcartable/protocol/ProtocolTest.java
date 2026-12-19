@@ -121,6 +121,26 @@ class ProtocolTest {
 	}
 
 	@Test
+	void placementRoundTripAndChecks() throws Exception {
+		Protocol.Edit e = new Protocol.Edit(Protocol.PLACE, 4, 65, -2, "minecraft:oak_stairs",
+				new Protocol.Placement("north", 4.25, 65.75, -1.0, 170f, 35f));
+		assertEquals(e, Protocol.parseEdit(Protocol.parse(Protocol.edit(e))));
+
+		// without a hit point, and with angles to wrap and clamp
+		Protocol.Edit bare = Protocol.parseEdit(Protocol.parse(
+				"{\"type\":\"edit\",\"action\":\"place\",\"x\":0,\"y\":0,\"z\":0,\"state\":\"minecraft:stone\",\"face\":\"up\",\"yaw\":370,\"pitch\":-120}"));
+		assertFalse(bare.placement().hasHit());
+		assertEquals(10f, bare.placement().yaw(), 1e-4);
+		assertEquals(-90f, bare.placement().pitch(), 1e-4);
+
+		// older viewers send no face: no placement, the state is placed as given
+		assertNull(Protocol.parseEdit(Protocol.parse(
+				"{\"type\":\"edit\",\"action\":\"place\",\"x\":0,\"y\":0,\"z\":0,\"state\":\"minecraft:stone\"}")).placement());
+		assertThrows(ProtocolException.class, () -> Protocol.parseEdit(Protocol.parse(
+				"{\"type\":\"edit\",\"action\":\"place\",\"x\":0,\"y\":0,\"z\":0,\"state\":\"minecraft:stone\",\"face\":\"sideways\"}")));
+	}
+
+	@Test
 	void catalogAndTextureRequestRoundTrip() throws Exception {
 		List<Protocol.CatalogTab> tabs = List.of(
 				new Protocol.CatalogTab("Building Blocks", List.of(

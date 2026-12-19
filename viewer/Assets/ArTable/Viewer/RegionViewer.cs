@@ -247,7 +247,8 @@ namespace ArTable.Viewer
             bool selected = _platform.TryGetSelectRay(out Ray selectRay); // always consume it
             Ray ray = selectRay;
             bool aiming = live && (selected || (_platform is IPointerSource pointer && pointer.TryGetPointerRay(out ray)));
-            if (aiming && CastBlock(ray, out BlockHit hit)) _target = hit;
+            double[] origin = null, direction = null;
+            if (aiming && CastBlock(ray, out BlockHit hit, out origin, out direction)) _target = hit;
             ShowHighlight();
 
             if (!selected || _target == null || Tool.Mode == EditTool.ToolMode.Look ||
@@ -263,21 +264,31 @@ namespace ArTable.Viewer
             {
                 var (x, y, z) = t.Adjacent;
                 if (!_session.RegionInfo.Region.Contains(x, y, z) || Tool.Block == null) return;
-                message = ProtocolCodec.EditMessage(ProtocolCodec.Place, x, y, z, Tool.Block);
+                // aim like a player's click, so the server orients stairs, logs, slabs... as the game would
+                double length = Math.Sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+                double k = length > 0 ? t.Distance / length : 0;
+                TableMapping.Look(direction[0], direction[1], direction[2], out float yaw, out float pitch);
+                message = ProtocolCodec.PlaceMessage(x, y, z, Tool.Block, ProtocolCodec.FaceName(t.NormalX, t.NormalY, t.NormalZ),
+                    origin[0] + direction[0] * k, origin[1] + direction[1] * k, origin[2] + direction[2] * k, yaw, pitch);
             }
             _ = _connection.SendAsync(message);
         }
 
-        /// <summary>Casts a Unity world-space ray into the region's blocks.</summary>
-        private bool CastBlock(Ray ray, out BlockHit hit)
+        /// <summary>
+        /// Casts a Unity world-space ray into the region's blocks. Also returns the ray in Minecraft world
+        /// coordinates (origin, and a direction one metre of pointer long).
+        /// </summary>
+        private bool CastBlock(Ray ray, out BlockHit hit, out double[] origin, out double[] direction)
         {
             // Content's local space is the mesher's block space; two points keep the scale in the direction
             Vector3 m0 = _content.InverseTransformPoint(ray.origin);
             Vector3 d = _content.InverseTransformPoint(ray.origin + ray.direction) - m0;
             Region r = _session.RegionInfo.Region;
             // mesh -> world: z is negated (see GreedyMesher)
-            return BlockRaycast.Cast(_session.World, r.OriginX + m0.x, r.OriginY + m0.y, r.OriginZ - m0.z,
-                d.x, d.y, -d.z, editReachMetres * d.magnitude, out hit);
+            origin = new double[] { r.OriginX + m0.x, r.OriginY + m0.y, r.OriginZ - m0.z };
+            direction = new double[] { d.x, d.y, -d.z };
+            return BlockRaycast.Cast(_session.World, origin[0], origin[1], origin[2],
+                direction[0], direction[1], direction[2], editReachMetres * d.magnitude, out hit);
         }
 
         private void ShowHighlight()

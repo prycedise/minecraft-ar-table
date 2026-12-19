@@ -56,6 +56,42 @@ namespace ArTable.Core.Protocol
             return o.ToString(Formatting.None);
         }
 
+        /// <summary>Face names in the game's order: down, up, north, south, west, east.</summary>
+        public static readonly string[] Faces = { "down", "up", "north", "south", "west", "east" };
+
+        /// <summary>The face name for an outward block normal in world axes (north is -Z).</summary>
+        public static string FaceName(int nx, int ny, int nz)
+        {
+            if (ny < 0) return "down";
+            if (ny > 0) return "up";
+            if (nz < 0) return "north";
+            if (nz > 0) return "south";
+            if (nx < 0) return "west";
+            if (nx > 0) return "east";
+            throw new ArgumentException("not a face normal");
+        }
+
+        /// <summary>
+        /// Place <paramref name="state"/> at (x, y, z), aimed like a player's click: against <paramref name="face"/>
+        /// of the pointed-at block, touching it at the hit point, while pointing along yaw/pitch (Minecraft
+        /// angles). The server then orients the block the way the game would.
+        /// </summary>
+        public static string PlaceMessage(int x, int y, int z, string state, string face,
+            double hitX, double hitY, double hitZ, float yaw, float pitch)
+        {
+            if (string.IsNullOrEmpty(state)) throw new ArgumentException("place needs a block state", nameof(state));
+            if (Array.IndexOf(Faces, face) < 0) throw new ArgumentException("unknown face " + face, nameof(face));
+            var o = new JObject
+            {
+                ["type"] = Edit, ["action"] = Place, ["x"] = x, ["y"] = y, ["z"] = z, ["state"] = state,
+                ["face"] = face,
+                ["hit"] = new JObject { ["x"] = Round(hitX), ["y"] = Round(hitY), ["z"] = Round(hitZ) },
+                ["yaw"] = Math.Round(yaw, 2),
+                ["pitch"] = Math.Round(pitch, 2),
+            };
+            return o.ToString(Formatting.None);
+        }
+
         public static string PoseMessage(DevicePose pose)
         {
             var o = new JObject

@@ -8,6 +8,13 @@ import com.mcartable.region.Region;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -231,11 +238,51 @@ public final class RegionStreamer implements RegionSource {
 		if (denied(state)) {
 			return blockId(state) + " cannot be placed from the table";
 		}
+		if (edit.placement() != null && state.getBlock().asItem() instanceof BlockItem item) {
+			return placeLikeTheGame(edit.placement(), pos, item, state);
+		}
 		if (!current.canBeReplaced()) {
 			return "there is already a block there";
 		}
 		level.setBlock(pos, state, 3); // 3 = update neighbours and send to clients
 		return null;
+	}
+
+	/**
+	 * Places a block with the game's own placement code, as if a player had clicked the face the viewer
+	 * pointed at while looking the way the viewer pointed: the block's orientation, slab half, wall or floor
+	 * torch, the second half of doors and beds and so on all come out as in the game, and it refuses spots
+	 * the block cannot survive in or that an entity is standing in.
+	 */
+	private String placeLikeTheGame(Protocol.Placement placement, BlockPos pos, BlockItem item, BlockState state) {
+		Direction face = Direction.byName(placement.face());
+		BlockPos clicked = pos.relative(face.getOpposite());
+		Vec3 faceCentre = Vec3.atCenterOf(clicked).add(face.getUnitVec3().scale(0.5));
+		Vec3 hit = faceCentre;
+		if (placement.hasHit()) {
+			Vec3 sent = new Vec3(placement.hitX(), placement.hitY(), placement.hitZ());
+			if (sent.distanceToSqr(faceCentre) <= 1.0) {
+				hit = sent; // on or near the face; anything else is ignored
+			}
+		}
+		BlockPlaceContext context = new ViewerPlaceContext(level, new ItemStack(item),
+				new BlockHitResult(hit, face, clicked, false), placement.yaw(), placement.pitch());
+		context = item.updatePlacementContext(context);
+		if (context == null) {
+			return blockId(state) + " cannot be placed there";
+		}
+		BlockPos target = context.getClickedPos(); // the clicked block itself if it is replaceable (tall grass)
+		if (!region.contains(target.getX(), target.getY(), target.getZ())) {
+			return "outside the region";
+		}
+		if (!level.isLoaded(target)) {
+			return "that part of the world is not loaded";
+		}
+		if (!context.canPlace()) {
+			return "there is already a block there";
+		}
+		InteractionResult result = item.place(context);
+		return result.consumesAction() ? null : blockId(state) + " cannot be placed there";
 	}
 
 	private boolean denied(BlockState state) {

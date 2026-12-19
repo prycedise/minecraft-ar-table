@@ -93,5 +93,28 @@ namespace ArTable.Tests
             Assert.IsNull(ProtocolCodec.Parse(ProtocolCodec.ClientHello("q"))["token"]);
             Assert.IsNull(ProtocolCodec.Parse(ProtocolCodec.ClientHello("q", ""))["token"]);
         }
+
+        [Test]
+        public void PlaceMessageCarriesTheAim()
+        {
+            var o = ProtocolCodec.Parse(ProtocolCodec.PlaceMessage(4, 65, -2, "minecraft:oak_stairs", "north",
+                4.25, 65.7512345, -1.0, 170.123f, 35f));
+            Assert.AreEqual("place", (string)o["action"]);
+            Assert.AreEqual("north", (string)o["face"]);
+            Assert.AreEqual(65.751, (double)o["hit"]["y"], 1e-9);
+            Assert.AreEqual(170.12, (double)o["yaw"], 1e-3);
+            Assert.Throws<ArgumentException>(() => ProtocolCodec.PlaceMessage(0, 0, 0, "minecraft:stone", "sideways", 0, 0, 0, 0, 0));
+        }
+
+        [Test]
+        public void FaceNamesMatchTheRaycastNormals()
+        {
+            // pointing straight down at the floor hits its top: the new block goes on the up face
+            Assert.IsTrue(BlockRaycast.Cast(World(), 2.5, 70, 2.5, 0, -1, 0, 50, out BlockHit hit));
+            Assert.AreEqual("up", ProtocolCodec.FaceName(hit.NormalX, hit.NormalY, hit.NormalZ));
+            Assert.AreEqual("north", ProtocolCodec.FaceName(0, 0, -1));
+            Assert.AreEqual("east", ProtocolCodec.FaceName(1, 0, 0));
+            Assert.Throws<ArgumentException>(() => ProtocolCodec.FaceName(0, 0, 0));
+        }
     }
 }

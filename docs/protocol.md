@@ -185,6 +185,24 @@ disconnects or stops sending poses for `headTimeoutSeconds`.
 {"type": "edit", "action": "break", "x": 190, "y": 70, "z": 200}
 ```
 Breaks or places one block, in world coordinates. `state` is required for `place` and ignored for `break`.
+
+A `place` can say how it was aimed, so the block is oriented the way the game would place it:
+```json
+{"type": "edit", "action": "place", "x": 190, "y": 70, "z": 200, "state": "minecraft:oak_stairs",
+ "face": "north", "hit": {"x": 190.25, "y": 70.75, "z": 201.0}, "yaw": 170.0, "pitch": 35.0}
+```
+- `face` is the side of the pointed-at block the new one goes against; the new block is at `x, y, z`,
+  one step out from that face. One of `down`, `up`, `north`, `south`, `west`, `east`.
+- `hit` (optional) is where the pointer touched that face, in world coordinates. It picks slab halves,
+  stair halves, wall or floor torches and so on. Points more than a block from the face are ignored.
+- `yaw` and `pitch` are the pointing direction as Minecraft angles (see `pose`): stairs, furnaces,
+  pistons and similar blocks face from it.
+
+With `face`, the server places the block with the game's own placement code (`BlockItem.place`), so only
+the block's id matters and its state comes from the aim; doors and beds get their other half, and spots
+the block cannot survive in, or that an entity stands in, are refused. If the pointed-at block is
+replaceable (tall grass), it is replaced instead, as in the game. Without `face`, `state` is placed as
+given.
 The server applies it only if the viewer sent the right `token` in its `hello` (editing is off while
 `viewerToken` is empty), the position is inside the region, the block is not in `editDeniedBlocks`, and,
 for `place`, the target is air or replaceable. A refused edit gets an `error` reply; an applied one comes

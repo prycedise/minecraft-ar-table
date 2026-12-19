@@ -48,8 +48,31 @@ public final class Protocol {
 	public static final String BREAK = "break";
 	public static final String PLACE = "place";
 
-	/** A block edit from a viewer. {@code state} is only used by {@code place} (null for {@code break}). */
-	public record Edit(String action, int x, int y, int z, String state) {}
+	/**
+	 * A block edit from a viewer. {@code state} is only used by {@code place} (null for {@code break}).
+	 * {@code placement} (place only, may be null) says how the user placed it, so the server can orient the
+	 * block the way the game would.
+	 */
+	public record Edit(String action, int x, int y, int z, String state, Placement placement) {
+		public Edit(String action, int x, int y, int z, String state) {
+			this(action, x, y, z, state, null);
+		}
+	}
+
+	/** Face names in the game's order: down, up, north, south, west, east. */
+	public static final List<String> FACES = List.of("down", "up", "north", "south", "west", "east");
+
+	/**
+	 * How a place was aimed: {@code face} is the side of the pointed-at block the new one goes against
+	 * (the new block is at the edit position, one step out from that face). {@code hitX/Y/Z} is where the
+	 * pointer touched that face, in world coordinates (NaN if not sent). {@code yaw} and {@code pitch} are
+	 * the pointing direction as Minecraft angles.
+	 */
+	public record Placement(String face, double hitX, double hitY, double hitZ, float yaw, float pitch) {
+		public boolean hasHit() {
+			return !Double.isNaN(hitX);
+		}
+	}
 
 	public record ServerHello(int protocol, String server, String minecraft) {}
 
@@ -95,6 +118,19 @@ public final class Protocol {
 		o.addProperty("z", e.z());
 		if (e.state() != null) {
 			o.addProperty("state", e.state());
+		}
+		Placement p = e.placement();
+		if (p != null) {
+			o.addProperty("face", p.face());
+			if (p.hasHit()) {
+				JsonObject hit = new JsonObject();
+				hit.addProperty("x", p.hitX());
+				hit.addProperty("y", p.hitY());
+				hit.addProperty("z", p.hitZ());
+				o.add("hit", hit);
+			}
+			o.addProperty("yaw", p.yaw());
+			o.addProperty("pitch", p.pitch());
 		}
 		return GSON.toJson(o);
 	}
@@ -369,9 +405,36 @@ public final class Protocol {
 		int x = integer(o, "x"), y = integer(o, "y"), z = integer(o, "z");
 		return switch (action) {
 			case BREAK -> new Edit(BREAK, x, y, z, null);
-			case PLACE -> new Edit(PLACE, x, y, z, string(o, "state"));
+			case PLACE -> new Edit(PLACE, x, y, z, string(o, "state"), parsePlacement(o));
 			default -> throw new ProtocolException("'action' must be 'break' or 'place'");
 		};
+	}
+
+	/** The optional aim of a place: null without {@code face}. Yaw is wrapped and pitch clamped like a pose. */
+	private static Placement parsePlacement(JsonObject o) throws ProtocolException {
+		if (!o.has("face")) {
+			return null;
+		}
+		String face = string(o, "face");
+		if (!FACES.contains(face)) {
+			throw new ProtocolException("'face' must be one of " + FACES);
+		}
+		double hx = Double.NaN, hy = Double.NaN, hz = Double.NaN;
+		JsonElement hit = o.get("hit");
+		if (hit != null) {
+			if (!hit.isJsonObject()) {
+				throw new ProtocolException("'hit' must be an object");
+			}
+			JsonObject h = hit.getAsJsonObject();
+			hx = number(h, "x");
+			hy = number(h, "y");
+			hz = number(h, "z");
+		}
+		double yaw = o.has("yaw") ? number(o, "yaw") : 0;
+		double pitch = o.has("pitch") ? number(o, "pitch") : 0;
+		yaw = ((yaw % 360) + 540) % 360 - 180;
+		pitch = Math.max(-90, Math.min(90, pitch));
+		return new Placement(face, hx, hy, hz, (float) yaw, (float) pitch);
 	}
 
 	public static List<PlayerInfo> parseEntities(JsonObject o) throws ProtocolException {
