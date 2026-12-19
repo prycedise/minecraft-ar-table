@@ -3,67 +3,78 @@
 ## Goal
 Show a small, live region of a Minecraft Java Edition world as a miniature on a real table, using AR. A Fabric mod streams the world to a Unity app. Heavy work happens on the PC. The AR device only renders and sends input.
 
-First target: Meta Quest 2 (passthrough mixed reality through Unity OpenXR: Meta), chosen after the available phone turned out not to be ARCore-certified. An Android phone (ARCore) layer also exists. Keep the AR layer swappable so other headsets can be added later.
+First target: Meta Quest 2 (passthrough mixed reality through Unity OpenXR: Meta, hand tracking, no controllers needed), chosen after the available phone turned out not to be ARCore-certified. An Android phone (ARCore) layer also exists. Keep the AR layer swappable so other headsets can be added later.
 
 ## Repo layout
 ```
 /mod      Fabric mod (Java), server-side logic and WebSocket server
-/viewer   Unity 6 project (C#), AR Foundation, mesh rendering, input
-/docs     Protocol spec and notes
+/viewer   Unity 6 project (C#), AR Foundation / OpenXR Meta, mesh rendering, input
+/docs     Protocol spec (protocol.md) and notes
 ```
 
 ## Versions
-- Minecraft: latest stable Java Edition release. Do not support older versions.
-- Check fabricmc.net/develop for the current Minecraft, Fabric Loader, Fabric API and Loom versions before scaffolding. Do not rely on memory for version numbers or mappings.
-- Java: whatever JDK the latest Minecraft requires (21 or newer).
-- Unity: Unity 6 with Android Build Support and AR Foundation/ARCore.
+- Minecraft: latest stable Java Edition release (currently 26.4.1, Mojang names). Do not support older versions.
+- Check fabricmc.net/develop for the current Minecraft, Fabric Loader, Fabric API and Loom versions before upgrading. Do not rely on memory for version numbers or mappings; check signatures with `javap` against the mapped jar in the Loom cache.
+- Java: whatever JDK the latest Minecraft requires (25 now).
+- Unity: 6000.7.1f1, built-in render pipeline, Android Build Support, AR Foundation 6.7, OpenXR 1.18 with Meta OpenXR 2.7.
 
 ## Architecture
-1. **Mod (server-side)** watches a configurable cuboid region (start 32x32x32), reads blocks, and sends them to connected viewers over WebSocket. It applies block edits from viewers.
-2. **Viewer (Unity)** receives block data, builds greedy-meshed geometry per chunk section, and renders it scaled down and anchored to a detected table plane.
-3. **Head entity:** the viewer's device is not a normal player. The mod spawns a floating head entity (non-player, e.g. an invisible armor stand wearing a player head, or a custom entity) and updates its pose from the device each tick. Other players see a giant head hovering over the build.
+1. **Mod (server-side)** watches a configurable cuboid region (default 32x32x32), reads blocks, and sends them to connected viewers over WebSocket. It applies checked block edits from viewers and sends the nearby players, block textures/models and the inventory catalog.
+2. **Viewer (Unity)** receives block data, builds greedy-meshed geometry per 16x16x16 section, and renders it scaled down and anchored to the table.
+3. **Head entity:** the viewer's device is not a normal player. The mod shows one floating player head per viewer (an item display entity) at the device pose. Other players see a giant head hovering over the build. Leftover heads in saved worlds are not loaded again.
 
 ## Coordinate mapping
 The table is a miniature, so the viewer is effectively a giant.
 ```
 worldPos = regionOrigin + (devicePos - tableAnchor) / scale
 ```
-`scale` is configurable (start around 1:50, meaning 1 world block = 2 cm). The inverse mapping places other players as tiny figures on the table. Rotation passes through unchanged.
+Mesh space is block units from the region origin with Z negated (Unity is left-handed): `mesh = (x - ox, y - oy, -(z - oz))`. `TableMapping` holds both directions; a Minecraft yaw becomes Unity yaw + 180 in mesh space. The default scale is about 1:50 (1 block = 2 cm), changed with a two-hand pinch.
 
 ## Protocol (WebSocket, v0)
-Start with JSON text frames for everything. Move chunk payloads to binary later if bandwidth requires it. Every message has a `type` and the connection starts with a `hello` carrying a protocol version.
+JSON text frames, each with a `type`; the viewer starts with `hello`. Full spec: `docs/protocol.md` (keep it in sync with the code).
 
-Server to viewer:
-- `region_info`: origin, size, block palette version
-- `section_snapshot`: section position, palette (block state strings), indices (run-length encoded)
-- `block_update`: list of {x, y, z, state}
-- `entities`: other players' positions, in world coordinates
+Server to viewer: `hello`, `region_info`, `section_snapshot` (palette + run-length indices), `block_update`, `block_textures` (PNGs plus per-state faces or model elements, sent before first use), `entities` (players near the region, only when changed), `block_catalog` (inventory tabs, once per connection), `error`.
 
-Viewer to server:
-- `hello`: protocol version, client name
-- `pose`: device position and rotation in world coordinates (already mapped), sent at about 20 Hz
-- `edit`: {action: "break" | "place", x, y, z, state}
+Viewer to server: `hello` (with optional `token`, the viewer password), `pose` (~20 Hz, already in world coordinates), `edit` (break/place), `textures_request` (icon textures, at most 512 states).
 
-The server validates edits (inside the region, permitted block) before applying them.
+The server validates edits: right password, inside the region, chunk loaded, not in `editDeniedBlocks`, target replaceable for place.
+
+## What exists beyond the original plan
+- **Block textures and shapes at runtime:** the mod reads blockstate/model JSON and PNGs from the player's own game files (the client jar on the classpath, the launcher's version jar, or packs in `textureSources`) and sends them. Non-cube blocks go as model elements; tints (grass, leaves, water, redstone power, stems) are computed from state. The bell body is hand-made because the game draws it in code. **Never commit Minecraft textures, models or jars; nothing from the game ships in the repo.**
+- **Wrist (palm) menu on the Quest:** shows while the left palm faces the eyes (`WorldSpaceHud`), with status, Tool (Look/Break/Place), Inventory, server address and password entry on a number pad, and a hotbar.
+- **Point and pinch editing:** voxel raycast (`BlockRaycast`), highlight cube, select on pinch release.
+- **Players on the table:** tiny blocky figures with names (`PlayerFigures`), smoothed by `FigureMotion` (glide, snap on teleport, walk swing, crouch).
+- **Creative inventory:** `InventoryPanel`, a Minecraft-style panel drawn from flat quads (`McGui`) with the game's creative tabs, a 9x5 scrolling grid, scroll bar and hotbar. Icons are real block meshes from `IconMesher`. The `Hotbar` is saved in PlayerPrefs.
+- **Performance:** the texture array decodes only new PNGs and grows in steps of 32; new textures remesh only sections that use them; meshes carry no normals (the shader is unlit with shading baked into vertex colours).
 
 ## Rendering notes (viewer)
 - Greedy meshing per 16x16x16 section. Rebuild only sections touched by an update.
 - Keep draw calls and triangle counts low. The Quest 2 is a mobile GPU.
-- Skip faces hidden between solid blocks. One texture atlas, one material.
-- Put all AR/platform specifics (plane detection, anchoring, tap input) behind a thin interface, e.g. `IPlatformLayer`, so Android, Quest and future implementations can be swapped. Meshing and networking must not depend on AR classes.
+- Skip faces hidden between solid blocks. One Texture2DArray (`_ArTableBlocks`, slice 0 white) and one material (`ArTable/VertexColor`) for blocks, icons, GUI quads and figures.
+- Never overlap coplanar or near-coplanar faces (under ~1 mm at table scale z-fights on the headset). Stack boxes side by side, or step layers by at least 0.4 mm.
+- Put all AR/platform specifics (plane detection, anchoring, input) behind `IPlatformLayer` (plus `IPointerSource`, `IPlatformHud`). Meshing, networking and `ArTable.Core` must not depend on AR or Unity engine classes.
 
-## Milestones
+## Milestones (all done)
 1. Fabric mod scaffolds and runs. Logs blocks in a region.
 2. WebSocket server in the mod. A test client (script) receives snapshots and updates.
 3. Unity desktop viewer renders the streamed region in the editor, with no AR yet.
-4. Android AR: anchor the miniature to a table plane.
+4. AR: anchor the miniature to a table plane (Quest passthrough; ARCore layer also exists).
 5. Pose upload and the floating head entity.
-6. Tap to break and place blocks.
+6. Pinch to break and place blocks.
 7. Multiplayer polish: other players shown on the table, performance tuning.
 
+## Future goals
+1. **Block orientation when placing from the headset:** stairs, logs, furnaces and so on should face sensibly instead of their default state, e.g. from the user's look direction and the clicked face (like the game's placement), or an explicit rotate choice in the menu. Likely the server works it out from the hit face and look direction.
+2. **Mobs, not just players:** extend `entities` with other entity types near the region (type id, position, rotation) and draw simple figures or boxes per type.
+3. **Real player model and skin:** use each player's actual skin (the mod can read the profile's texture URL and fetch the PNG, or send it to the viewer) on a proper player model with the game's UV layout, instead of coloured boxes.
+4. **Changing the viewed area from the headset:** pan the region around, resize it (e.g. 32x32 up to 64x64) and possibly set a custom scale, from the wrist menu. Needs a viewer-to-server message to move or resize the region (password-protected) and attention to performance with more sections.
+5. **Follow a player:** use the panning above to keep the region centred on a chosen player as they move, resnapshotting or streaming the new edge sections smoothly.
+
 ## Working agreements
-- The human can run Minecraft, the Unity editor, and the phone. Claude Code builds the mod with Gradle, runs tests, and fixes compiler errors itself.
-- Keep `/docs/protocol.md` in sync with the code whenever messages change.
-- Write unit tests for meshing and for protocol encode/decode. They are the most testable parts.
-- Make small, commit-sized changes. Prefer working increments over big rewrites.
+- The human runs Minecraft, the Unity editor and the headset. Claude Code builds the mod with Gradle, runs tests, builds the APK and fixes compiler errors itself.
+- Mod: `cd mod; .\gradlew.bat build` (tests in `build/test-results`); `.\gradlew.bat runClient` to play. Minecraft must be restarted to load mod changes.
+- Viewer, headless (fails while the Unity editor has the project open): tests with `Unity.exe -batchmode -projectPath viewer -buildTarget Android -runTests -testPlatform EditMode -testResults <xml> -logFile <log>`; APK with `-quit -executeMethod ArTable.EditorTools.SceneSetup.BuildAndroidApk` (writes `viewer/Builds/ArTable.apk`); rerun `ArTable.EditorTools.QuestSetup.SetUpMetaQuest` after changing scene wiring. Install with `adb install -r` (the Quest is usually on wireless adb).
+- Keep `/docs/protocol.md` in sync with the code whenever messages change. The mod and viewer READMEs describe config and controls.
+- Write unit tests for meshing, protocol encode/decode and other pure logic (Core). They are the most testable parts.
+- Make small, commit-sized changes. Prefer working increments over big rewrites. The user tests on the headset before a commit is pushed; ask before pushing.
 - When unsure about a Fabric, Minecraft, or Unity API, read the current docs or source instead of guessing.
