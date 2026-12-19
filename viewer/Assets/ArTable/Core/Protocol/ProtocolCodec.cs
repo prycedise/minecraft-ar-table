@@ -35,6 +35,22 @@ namespace ArTable.Core.Protocol
             return o.ToString(Formatting.None);
         }
 
+        public static string PoseMessage(DevicePose pose)
+        {
+            var o = new JObject
+            {
+                ["type"] = Pose,
+                ["position"] = new JObject { ["x"] = Round(pose.X), ["y"] = Round(pose.Y), ["z"] = Round(pose.Z) },
+                ["yaw"] = Math.Round(pose.Yaw, 2),
+                ["pitch"] = Math.Round(pose.Pitch, 2),
+            };
+            if (pose.HeadSize > 0) o["headSize"] = Math.Round(pose.HeadSize, 2);
+            return o.ToString(Formatting.None);
+        }
+
+        /// <summary>Millimetre precision in blocks is plenty and keeps the 20 Hz messages short.</summary>
+        private static double Round(double v) => Math.Round(v, 3);
+
         // ---- decoding ----
 
         /// <summary>Parses a frame into a JSON object that has a string "type".</summary>

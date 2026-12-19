@@ -16,6 +16,26 @@ namespace ArTable.Tests
         }
 
         [Test]
+        public void PoseMatchesSpec()
+        {
+            var o = ProtocolCodec.Parse(ProtocolCodec.PoseMessage(new DevicePose(193.41234, 101.2, -5.5, 135f, 20.5f, 11.0)));
+            Assert.AreEqual("pose", (string)o["type"]);
+            Assert.AreEqual(193.412, (double)o["position"]["x"], 1e-9);
+            Assert.AreEqual(101.2, (double)o["position"]["y"], 1e-9);
+            Assert.AreEqual(-5.5, (double)o["position"]["z"], 1e-9);
+            Assert.AreEqual(135.0, (double)o["yaw"], 1e-9);
+            Assert.AreEqual(20.5, (double)o["pitch"], 1e-9);
+            Assert.AreEqual(11.0, (double)o["headSize"], 1e-9);
+        }
+
+        [Test]
+        public void PoseLeavesOutHeadSizeWhenUnknown()
+        {
+            var o = ProtocolCodec.Parse(ProtocolCodec.PoseMessage(new DevicePose(0, 64, 0, 0f, 0f)));
+            Assert.IsNull(o["headSize"]);
+        }
+
+        [Test]
         public void ParsesServerHello()
         {
             var h = ProtocolCodec.ParseServerHello(ProtocolCodec.Parse(

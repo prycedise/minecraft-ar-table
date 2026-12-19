@@ -3,6 +3,7 @@ package com.mcartable;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import com.mcartable.head.HeadPolicy;
 import com.mcartable.region.Region;
 
 import java.io.IOException;
@@ -28,8 +29,28 @@ public final class ArTableConfig {
 	public String bindAddress = "0.0.0.0";
 	public int port = 8765;
 
+	/** Show a floating player head where each viewer's device is. */
+	public boolean headEnabled = true;
+	/** Player name whose skin the head wears; empty for the default head. */
+	public String headSkin = "";
+	/** Poses further than this outside the region (blocks, any axis) are ignored. */
+	public int headMaxDistance = 64;
+	/** The head disappears when a viewer sends no pose for this long. */
+	public double headTimeoutSeconds = 3;
+	/** Head size limits in blocks. The viewer sends a size that matches its table scale. */
+	public double headMinSize = 1;
+	public double headMaxSize = 24;
+	/** Head size when the viewer does not send one. */
+	public double headDefaultSize = 8;
+	/** Added to the head's yaw, in degrees, in case the model faces the wrong way. */
+	public float headYawOffset = 0;
+
 	public Region region() {
 		return new Region(originX, originY, originZ, sizeX, sizeY, sizeZ);
+	}
+
+	public HeadPolicy headPolicy() {
+		return new HeadPolicy(headMaxDistance, Math.round(headTimeoutSeconds * 1000), headMinSize, headMaxSize, headDefaultSize);
 	}
 
 	public void setOrigin(int x, int y, int z) {
@@ -44,6 +65,7 @@ public final class ArTableConfig {
 				ArTableConfig config = GSON.fromJson(reader, ArTableConfig.class);
 				if (config != null) {
 					config.region(); // validate size
+					config.headPolicy(); // and head settings
 					config.save(file); // write any options added since the file was created
 					return config;
 				}

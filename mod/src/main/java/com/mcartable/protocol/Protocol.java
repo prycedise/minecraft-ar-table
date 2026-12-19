@@ -38,6 +38,13 @@ public final class Protocol {
 
 	public record BlockChange(int x, int y, int z, String state) {}
 
+	/**
+	 * Where the viewer's device is, in world coordinates (already mapped from the table). Yaw and pitch are
+	 * Minecraft angles in degrees: yaw 0 faces +Z (south), 90 faces -X; pitch +90 looks straight down.
+	 * {@code headSize} is how big the device's user is at this scale, in blocks (0 = not sent).
+	 */
+	public record Pose(double x, double y, double z, float yaw, float pitch, double headSize) {}
+
 	// ---- encoding ----
 
 	public static String clientHello(String client) {
@@ -89,6 +96,21 @@ public final class Protocol {
 			arr.add(e);
 		}
 		o.add("blocks", arr);
+		return GSON.toJson(o);
+	}
+
+	public static String pose(Pose p) {
+		JsonObject o = message(POSE);
+		JsonObject position = new JsonObject();
+		position.addProperty("x", p.x());
+		position.addProperty("y", p.y());
+		position.addProperty("z", p.z());
+		o.add("position", position);
+		o.addProperty("yaw", p.yaw());
+		o.addProperty("pitch", p.pitch());
+		if (p.headSize() > 0) {
+			o.addProperty("headSize", p.headSize());
+		}
 		return GSON.toJson(o);
 	}
 
@@ -173,6 +195,25 @@ public final class Protocol {
 		return out;
 	}
 
+	/** Parses a pose. Yaw is wrapped to -180..180 and pitch clamped to -90..90; all numbers must be finite. */
+	public static Pose parsePose(JsonObject o) throws ProtocolException {
+		expectType(o, POSE);
+		JsonElement e = o.get("position");
+		if (e == null || !e.isJsonObject()) {
+			throw new ProtocolException("missing object 'position'");
+		}
+		JsonObject p = e.getAsJsonObject();
+		double yaw = number(o, "yaw");
+		double pitch = number(o, "pitch");
+		double headSize = o.has("headSize") ? number(o, "headSize") : 0;
+		if (headSize < 0) {
+			throw new ProtocolException("'headSize' must not be negative");
+		}
+		yaw = ((yaw % 360) + 540) % 360 - 180;
+		pitch = Math.max(-90, Math.min(90, pitch));
+		return new Pose(number(p, "x"), number(p, "y"), number(p, "z"), (float) yaw, (float) pitch, headSize);
+	}
+
 	public static String parseError(JsonObject o) throws ProtocolException {
 		expectType(o, ERROR);
 		return string(o, "message");
@@ -224,6 +265,18 @@ public final class Protocol {
 
 	private static int integer(JsonObject o, String key) throws ProtocolException {
 		return asInt(o.get(key), "'" + key + "'");
+	}
+
+	private static double number(JsonObject o, String key) throws ProtocolException {
+		JsonElement e = o.get(key);
+		if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+			throw new ProtocolException("'" + key + "' must be a number");
+		}
+		double d = e.getAsDouble();
+		if (!Double.isFinite(d)) {
+			throw new ProtocolException("'" + key + "' must be finite");
+		}
+		return d;
 	}
 
 	private static String asString(JsonElement e, String what) throws ProtocolException {

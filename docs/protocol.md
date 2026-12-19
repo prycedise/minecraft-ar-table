@@ -96,8 +96,22 @@ Other players' positions in world coordinates. Not sent yet.
 {"type": "hello", "protocol": 0, "client": "android-viewer"}
 ```
 
-### `pose` (planned, milestone 5)
-Device position and rotation in world coordinates, at about 20 Hz. Accepted and ignored for now.
+### `pose`
+```json
+{"type": "pose", "position": {"x": 193.4, "y": 101.2, "z": 205.9}, "yaw": 135.0, "pitch": 20.5, "headSize": 11.0}
+```
+Where the viewer's device (the user's head) is, sent about 20 times a second while the miniature is placed.
+- `position` is in **world** block coordinates, as decimals. The viewer does the table-to-world mapping
+  (`world = origin + (device - tableAnchor) / scale`), so the server needs no table knowledge.
+- `yaw` and `pitch` are Minecraft angles in degrees: yaw 0 faces +Z (south), 90 faces -X (west);
+  pitch +90 looks straight down. The server wraps yaw to -180..180 and clamps pitch to -90..90.
+- `headSize` (optional) is how big the user's head is in blocks at the current scale, so the head entity
+  can match the miniature. The server clamps it to a configured range.
+- All numbers must be finite.
+
+The server shows one floating player head per viewer at the pose. Poses far from the region
+(`headMaxDistance` blocks in `config/artable.json`) are ignored. The head is removed when the viewer
+disconnects or stops sending poses for `headTimeoutSeconds`.
 
 ### `edit` (planned, milestone 6)
 `{"action": "break" | "place", "x", "y", "z", "state"}`. Accepted and ignored for now. When implemented,

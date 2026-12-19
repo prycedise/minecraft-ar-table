@@ -1,5 +1,6 @@
 package com.mcartable;
 
+import com.mcartable.head.HeadManager;
 import com.mcartable.net.RegionSource;
 import com.mcartable.net.StreamServer;
 import com.mcartable.protocol.Protocol;
@@ -11,6 +12,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 
 import java.net.InetSocketAddress;
@@ -21,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Connects the running Minecraft server to the {@link StreamServer}: reads blocks for snapshots,
- * collects block changes inside the region and sends them once per tick.
+ * collects block changes inside the region and sends them once per tick, and moves the viewers' floating heads.
  */
 public final class RegionStreamer implements RegionSource {
 	/** More changes than this in one tick are sent as a full resnapshot instead. */
@@ -32,6 +34,7 @@ public final class RegionStreamer implements RegionSource {
 	private final MinecraftServer server;
 	private final ArTableConfig config;
 	private final StreamServer streamServer;
+	private final HeadManager heads;
 	private final Set<Long> pending = ConcurrentHashMap.newKeySet();
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 	private volatile ServerLevel level;
@@ -41,6 +44,7 @@ public final class RegionStreamer implements RegionSource {
 		this.server = server;
 		this.config = config;
 		refreshRegion();
+		this.heads = config.headEnabled ? new HeadManager(config.headPolicy(), config.headSkin, config.headYawOffset) : null;
 		this.streamServer = new StreamServer(new InetSocketAddress(config.bindAddress, config.port), server,
 				this, "artable " + modVersion, minecraftVersion);
 	}
@@ -68,6 +72,9 @@ public final class RegionStreamer implements RegionSource {
 		if (active == this) {
 			active = null;
 		}
+		if (heads != null) {
+			heads.removeAll();
+		}
 		try {
 			streamServer.stop(1000);
 		} catch (InterruptedException e) {
@@ -84,8 +91,24 @@ public final class RegionStreamer implements RegionSource {
 		}
 	}
 
-	/** Sends the changes collected during this tick. Call at the end of each server tick. */
-	public void flush() {
+	/** Moves the floating heads and sends the block changes collected during this tick. Call at the end of each server tick. */
+	public void tick() {
+		if (heads != null) {
+			heads.tick(level, region, streamServer.viewerPoses());
+		}
+		flush();
+	}
+
+	/** True for a floating head saved in the world by an earlier run; those are not loaded again. */
+	public static boolean isLeftoverHead(Entity entity) {
+		if (!entity.entityTags().contains(HeadManager.TAG)) {
+			return false;
+		}
+		RegionStreamer s = active;
+		return s == null || s.heads == null || s.heads.isLeftover(entity);
+	}
+
+	private void flush() {
 		if (pending.isEmpty()) {
 			return;
 		}

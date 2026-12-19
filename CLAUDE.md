@@ -3,7 +3,7 @@
 ## Goal
 Show a small, live region of a Minecraft Java Edition world as a miniature on a real table, using AR. A Fabric mod streams the world to a Unity app. Heavy work happens on the PC. The AR device only renders and sends input.
 
-First target: Meta Quest 2 (passthrough mixed reality through Unity OpenXR: Meta), chosen after the available phone turned out not to be ARCore-certified. An Android phone (ARCore) layer also exists. Later target: HoloLens 1 (gaze/air-tap, weak hardware). Keep the AR layer swappable.
+First target: Meta Quest 2 (passthrough mixed reality through Unity OpenXR: Meta), chosen after the available phone turned out not to be ARCore-certified. An Android phone (ARCore) layer also exists. Keep the AR layer swappable so other headsets can be added later.
 
 ## Repo layout
 ```
@@ -48,9 +48,9 @@ The server validates edits (inside the region, permitted block) before applying 
 
 ## Rendering notes (viewer)
 - Greedy meshing per 16x16x16 section. Rebuild only sections touched by an update.
-- Keep draw calls and triangle counts low. HoloLens 1 is the eventual target.
+- Keep draw calls and triangle counts low. The Quest 2 is a mobile GPU.
 - Skip faces hidden between solid blocks. One texture atlas, one material.
-- Put all AR/platform specifics (plane detection, anchoring, tap input) behind a thin interface, e.g. `IPlatformLayer`, so Android and HoloLens implementations can be swapped. Meshing and networking must not depend on AR classes.
+- Put all AR/platform specifics (plane detection, anchoring, tap input) behind a thin interface, e.g. `IPlatformLayer`, so Android, Quest and future implementations can be swapped. Meshing and networking must not depend on AR classes.
 
 ## Milestones
 1. Fabric mod scaffolds and runs. Logs blocks in a region.
@@ -60,7 +60,6 @@ The server validates edits (inside the region, permitted block) before applying 
 5. Pose upload and the floating head entity.
 6. Tap to break and place blocks.
 7. Multiplayer polish: other players shown on the table, performance tuning.
-8. Optional: HoloLens 1 port.
 
 ## Working agreements
 - The human can run Minecraft, the Unity editor, and the phone. Claude Code builds the mod with Gradle, runs tests, and fixes compiler errors itself.

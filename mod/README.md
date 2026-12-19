@@ -32,6 +32,14 @@ To work on the viewer without starting Minecraft, run the same server with a mad
 `dimension`, `originX/Y/Z` (minimum corner), `sizeX/Y/Z` (default 32), `scanOnStart`,
 `bindAddress` (default `0.0.0.0`; `127.0.0.1` for this PC only), `port` (default 8765).
 
+Floating head (one per viewer, an item display showing a player head; vanilla clients see it too):
+`headEnabled` (default true), `headSkin` (player name whose skin it wears; empty for the default head),
+`headMaxDistance` (poses more than this many blocks outside the region are ignored, default 64),
+`headTimeoutSeconds` (removed when poses stop for this long, default 3), `headMinSize`/`headMaxSize`
+(blocks, default 1 and 24; the viewer sends a size that matches its table scale), `headDefaultSize`,
+`headYawOffset` (degrees, if the head faces the wrong way). Heads are removed when the server stops and
+any left in a saved world are not loaded again.
+
 ## Commands (op level 2)
 - `/artable info`: show the region, viewer server address and connected viewers
 - `/artable origin <x y z>`: move the region's minimum corner (uses your current dimension) and save

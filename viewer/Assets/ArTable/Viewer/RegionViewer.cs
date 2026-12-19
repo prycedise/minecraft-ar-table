@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using ArTable.Core.Meshing;
 using ArTable.Core.Net;
 using ArTable.Core.Protocol;
@@ -30,6 +31,13 @@ namespace ArTable.Viewer
         [Tooltip("Milliseconds per frame spent handling network messages at most.")]
         [SerializeField] private float messageBudgetMs = 4f;
 
+        [Header("Pose")]
+        [Tooltip("The device whose pose is sent to the server for the floating head. Uses the main camera if empty.")]
+        [SerializeField] private Transform head;
+        [SerializeField] private float poseRateHz = 20f;
+        [Tooltip("Real head width in metres; sent as a head size in blocks at the current table scale.")]
+        [SerializeField] private float headWidthMetres = 0.2f;
+
         [Header("Platform")]
         [Tooltip("A component implementing IPlatformLayer. Uses one on this GameObject if empty.")]
         [SerializeField] private MonoBehaviour platformLayer;
@@ -49,6 +57,8 @@ namespace ArTable.Viewer
         private float _nextConnectTime;
         private string _status = "starting";
         private int _triangles;
+        private float _nextPoseTime;
+        private Task _poseSend = Task.CompletedTask;
 
         public ViewerSession Session => _session;
         public Transform Content => _content;
@@ -57,6 +67,8 @@ namespace ArTable.Viewer
         public string Status => _status;
         public int MeshCount => _sectionObjects.Count;
         public int TriangleCount => _triangles;
+        /// <summary>The last pose sent to the server, for display; null before the first one.</summary>
+        public DevicePose? LastPose { get; private set; }
 
         /// <summary>WebSocket address of the mod. Setting a new one drops the connection and reconnects at once.</summary>
         public string ServerUrl
@@ -154,6 +166,30 @@ namespace ArTable.Viewer
             DrainMessages();
             RebuildDirtySections();
             ApplyPlacement();
+            SendPose();
+        }
+
+        /// <summary>
+        /// Sends where the device is, in world coordinates, so the server can show the floating head.
+        /// Only while the miniature is placed. Skips a beat rather than queueing if the last send is still going.
+        /// </summary>
+        private void SendPose()
+        {
+            if (_connection == null || _connection.State != ConnectionState.Open || !_session.SnapshotComplete ||
+                !_content.gameObject.activeSelf || Time.unscaledTime < _nextPoseTime || !_poseSend.IsCompleted)
+                return;
+            Transform device = head != null ? head : Camera.main != null ? Camera.main.transform : null;
+            if (device == null) return;
+            _nextPoseTime = Time.unscaledTime + 1f / Mathf.Max(1f, poseRateHz);
+
+            // Content's local space is the mesher's block space, so this undoes the table anchor and scale
+            Vector3 m = _content.InverseTransformPoint(device.position);
+            Vector3 f = _content.InverseTransformDirection(device.forward);
+            float metresPerBlock = _content.lossyScale.x;
+            double headSize = metresPerBlock > 1e-6f ? headWidthMetres / metresPerBlock : 0;
+            DevicePose pose = TableMapping.ToWorld(_session.RegionInfo.Region, m.x, m.y, m.z, f.x, f.y, f.z, headSize);
+            LastPose = pose;
+            _poseSend = _connection.SendAsync(ProtocolCodec.PoseMessage(pose));
         }
 
         private void UpdateConnection()

@@ -5,6 +5,7 @@ import com.mcartable.region.RegionScanner;
 import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -61,9 +62,12 @@ public class ArTableMod implements ModInitializer {
 		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			if (streamer != null) {
-				streamer.flush();
+				streamer.tick();
 			}
 		});
+
+		// floating heads saved by an earlier run (a crash skips the cleanup) are dropped instead of loaded
+		ServerEntityEvents.ALLOW_LOAD.register((entity, level, reason, fresh) -> !RegionStreamer.isLeftoverHead(entity));
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
 				dispatcher.register(Commands.literal("artable")

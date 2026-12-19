@@ -4,7 +4,7 @@ namespace ArTable.Viewer.Platform
 {
     /// <summary>
     /// Everything device-specific the viewer needs: where the miniature sits, how big it is, and where
-    /// the user is pointing. Desktop, Android (ARCore) and HoloLens each implement this; meshing and
+    /// the user is pointing. Desktop, Android (ARCore) and Meta Quest each implement this; meshing and
     /// networking never see it.
     /// </summary>
     public interface IPlatformLayer

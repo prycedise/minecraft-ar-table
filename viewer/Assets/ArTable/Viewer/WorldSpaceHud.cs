@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ArTable.Core.Net;
+using ArTable.Core.Protocol;
 using ArTable.Viewer.Platform;
 using UnityEngine;
 
@@ -246,7 +247,11 @@ namespace ArTable.Viewer
                 lines.Add("Port " + ServerAddress.DefaultPort + " is added unless you type one.");
             }
             else if (region != null)
+            {
                 lines.Add($"Region {region.Region}  {session.SectionsReceived}/{region.SectionCount} sections");
+                if (viewer.LastPose is DevicePose pose)
+                    lines.Add($"You (head) at {pose.X:0} {pose.Y:0} {pose.Z:0}, {pose.HeadSize:0.#} blocks");
+            }
             if (session.LastError != null) lines.Add("Error: " + Shorten(session.LastError, 60));
             if (!_editing && platformHud?.Hint != null)
             {

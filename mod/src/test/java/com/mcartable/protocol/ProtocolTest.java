@@ -49,6 +49,35 @@ class ProtocolTest {
 	}
 
 	@Test
+	void poseRoundTrip() throws Exception {
+		Protocol.Pose pose = new Protocol.Pose(10.25, 70.5, -3.125, 45f, -30f, 11.5);
+		assertEquals(pose, Protocol.parsePose(Protocol.parse(Protocol.pose(pose))));
+		Protocol.Pose noSize = new Protocol.Pose(0, 64, 0, 0f, 0f, 0);
+		assertEquals(noSize, Protocol.parsePose(Protocol.parse(Protocol.pose(noSize))));
+	}
+
+	@Test
+	void poseWrapsYawAndClampsPitch() throws Exception {
+		Protocol.Pose p = Protocol.parsePose(Protocol.parse(
+				"{\"type\":\"pose\",\"position\":{\"x\":0,\"y\":0,\"z\":0},\"yaw\":270,\"pitch\":120}"));
+		assertEquals(-90f, p.yaw());
+		assertEquals(90f, p.pitch());
+		assertEquals(0, p.headSize());
+	}
+
+	@Test
+	void rejectsBadPoses() {
+		assertThrows(ProtocolException.class, () -> Protocol.parsePose(Protocol.parse(
+				"{\"type\":\"pose\",\"yaw\":0,\"pitch\":0}")));
+		assertThrows(ProtocolException.class, () -> Protocol.parsePose(Protocol.parse(
+				"{\"type\":\"pose\",\"position\":{\"x\":0,\"y\":\"1\",\"z\":0},\"yaw\":0,\"pitch\":0}")));
+		assertThrows(ProtocolException.class, () -> Protocol.parsePose(Protocol.parse(
+				"{\"type\":\"pose\",\"position\":{\"x\":0,\"y\":1e999,\"z\":0},\"yaw\":0,\"pitch\":0}")));
+		assertThrows(ProtocolException.class, () -> Protocol.parsePose(Protocol.parse(
+				"{\"type\":\"pose\",\"position\":{\"x\":0,\"y\":0,\"z\":0},\"yaw\":0,\"pitch\":0,\"headSize\":-1}")));
+	}
+
+	@Test
 	void rejectsBadMessages() {
 		assertThrows(ProtocolException.class, () -> Protocol.parse("not json {"));
 		assertThrows(ProtocolException.class, () -> Protocol.parse("[1,2]"));

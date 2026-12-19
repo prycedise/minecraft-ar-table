@@ -155,6 +155,62 @@ class StreamServerTest {
 	}
 
 	@Test
+	void keepsLatestPosePerViewer() throws Exception {
+		Client a = connect();
+		a.send(Protocol.clientHello("viewer-a"));
+		a.next();
+		Client b = connect();
+		b.send(Protocol.clientHello("viewer-b"));
+		b.next();
+		assertTrue(server.viewerPoses().isEmpty());
+
+		a.send(Protocol.pose(new Protocol.Pose(1, 70, 2, 10f, 5f, 0)));
+		a.send(Protocol.pose(new Protocol.Pose(3, 71, 4, 20f, 6f, 8)));
+		b.send(Protocol.pose(new Protocol.Pose(-5, 65, 0, -90f, 0f, 0)));
+		List<StreamServer.ViewerPose> poses = waitForPoses(2, p -> p.client().equals("viewer-a") && p.pose().x() == 3);
+
+		StreamServer.ViewerPose pa = poses.stream().filter(p -> p.client().equals("viewer-a")).findFirst().orElseThrow();
+		StreamServer.ViewerPose pb = poses.stream().filter(p -> p.client().equals("viewer-b")).findFirst().orElseThrow();
+		assertEquals(new Protocol.Pose(3, 71, 4, 20f, 6f, 8), pa.pose());
+		assertEquals(-90f, pb.pose().yaw());
+		assertNotEquals(pa.id(), pb.id());
+		assertTrue(pa.ageMillis() < 5000);
+
+		// a viewer that leaves takes its pose with it
+		a.closeBlocking();
+		waitForPoses(1, p -> p.client().equals("viewer-b"));
+		b.closeBlocking();
+	}
+
+	@Test
+	void badPoseGetsErrorAndKeepsConnection() throws Exception {
+		Client c = connect();
+		c.send(Protocol.clientHello("junit"));
+		c.next();
+		receiveFullState(c, new HashMap<>());
+		c.send("{\"type\":\"pose\",\"position\":{\"x\":0,\"y\":0},\"yaw\":0,\"pitch\":0}");
+		assertTrue(Protocol.parseError(c.next()).startsWith("bad pose"));
+		assertTrue(c.isOpen());
+		assertTrue(server.viewerPoses().isEmpty());
+		c.closeBlocking();
+	}
+
+	/** Polls until there are {@code count} poses and one matches {@code condition}. */
+	private List<StreamServer.ViewerPose> waitForPoses(int count, java.util.function.Predicate<StreamServer.ViewerPose> condition)
+			throws InterruptedException {
+		long deadline = System.currentTimeMillis() + 5000;
+		while (System.currentTimeMillis() < deadline) {
+			List<StreamServer.ViewerPose> poses = server.viewerPoses();
+			if (poses.size() == count && poses.stream().anyMatch(condition)) {
+				return poses;
+			}
+			Thread.sleep(10);
+		}
+		fail("poses never arrived: " + server.viewerPoses());
+		return List.of();
+	}
+
+	@Test
 	void reportsBadJsonWithoutDisconnecting() throws Exception {
 		Client c = connect();
 		c.send(Protocol.clientHello("junit"));

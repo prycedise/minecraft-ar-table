@@ -76,7 +76,7 @@ DotNet/                  Optional: compile and test Core with the .NET SDK, with
 `ArTable.Core` has `noEngineReferences` set, so meshing and networking cannot depend on Unity or AR
 classes. Device specifics go behind `IPlatformLayer` (`Viewer/Platform`); only
 the `ArTable.Platform.*` assemblies reference AR Foundation, OpenXR or ARCore, and each compiles only
-when its package is installed, so a HoloLens layer can be added the same way.
+when its package is installed, so another headset layer can be added the same way.
 
 ## Coordinates
 Minecraft is right-handed, Unity left-handed. The mesher converts once:

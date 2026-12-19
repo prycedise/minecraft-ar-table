@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * WebSocket server that streams a region to viewers. Independent of Minecraft classes:
@@ -34,11 +35,20 @@ public class StreamServer extends WebSocketServer {
 	private final String serverName;
 	private final String minecraftVersion;
 	private final CountDownLatch started = new CountDownLatch(1);
+	private final AtomicInteger nextViewerId = new AtomicInteger(1);
 	private volatile Exception startError;
 
 	/** Per-connection state, stored as the connection's attachment. */
 	private static final class Session {
+		final int id;
 		volatile String client;
+		/** Latest pose from the viewer and when it arrived ({@link System#nanoTime()}); null until the first one. */
+		volatile Protocol.Pose pose;
+		volatile long poseNanos;
+
+		Session(int id) {
+			this.id = id;
+		}
 		/** True once the full snapshot has been sent; only then does the viewer get block updates. */
 		volatile boolean ready;
 	}
@@ -73,7 +83,7 @@ public class StreamServer extends WebSocketServer {
 
 	@Override
 	public void onOpen(WebSocket conn, ClientHandshake handshake) {
-		conn.setAttachment(new Session());
+		conn.setAttachment(new Session(nextViewerId.getAndIncrement()));
 		LOGGER.info("Viewer connected from {}", conn.getRemoteSocketAddress());
 	}
 
@@ -121,7 +131,15 @@ public class StreamServer extends WebSocketServer {
 		}
 
 		switch (type) {
-			case Protocol.POSE, Protocol.EDIT -> LOGGER.debug("Ignoring '{}' from {}: not implemented yet", type, session.client);
+			case Protocol.POSE -> {
+				try {
+					session.pose = Protocol.parsePose(msg);
+					session.poseNanos = System.nanoTime();
+				} catch (ProtocolException e) {
+					conn.send(Protocol.error("bad pose: " + e.getMessage()));
+				}
+			}
+			case Protocol.EDIT -> LOGGER.debug("Ignoring '{}' from {}: not implemented yet", type, session.client);
 			case Protocol.HELLO -> conn.send(Protocol.error("already said hello"));
 			default -> conn.send(Protocol.error("unknown message type '" + type + "'"));
 		}
@@ -204,6 +222,26 @@ public class StreamServer extends WebSocketServer {
 		if (!viewers.isEmpty()) {
 			sendAll(viewers, buildFullState());
 		}
+	}
+
+	/** A viewer's latest pose. {@code id} is unique for the life of the server; {@code ageMillis} is how old the pose is. */
+	public record ViewerPose(int id, String client, Protocol.Pose pose, long ageMillis) {}
+
+	/** The latest pose of every open viewer that has sent one. Safe to call from any thread. */
+	public List<ViewerPose> viewerPoses() {
+		long now = System.nanoTime();
+		List<ViewerPose> out = new ArrayList<>();
+		for (WebSocket conn : getConnections()) {
+			Session s = conn.getAttachment();
+			if (s == null || !conn.isOpen()) {
+				continue;
+			}
+			Protocol.Pose pose = s.pose;
+			if (pose != null) {
+				out.add(new ViewerPose(s.id, s.client, pose, (now - s.poseNanos) / 1_000_000));
+			}
+		}
+		return out;
 	}
 
 	public int viewerCount() {
