@@ -29,8 +29,8 @@ Devices > Headset settings > Developer mode), connected by USB with debugging al
 3. Build: **File > Build Profiles > Android > Build And Run**, or headless
    `Unity.exe -batchmode -quit -projectPath viewer -buildTarget Android -executeMethod ArTable.EditorTools.SceneSetup.BuildAndroidApk`
    then `adb install -r viewer/Builds/ArTable.apk`.
-4. In the headset (Library > Unknown sources > AR Table): allow **spatial data**, then on the panel
-   above your left hand point at **Server address...**, type the PC's IP on the number pad and press
+4. In the headset (Library > Unknown sources > AR Table): allow **spatial data**. The panel sits above
+   your left hand and shows while that palm faces you (and always while placing). Point at **Server address...**, type the PC's IP on the number pad and press
    **Connect** (port 8765 is added unless you type one; **Keyboard** opens the system keyboard for a PC name).
    Point the right controller at the table and pull the trigger.
 
