@@ -58,6 +58,19 @@ namespace ArTable.Core.Protocol
         public override string ToString() => $"({X:0.##}, {Y:0.##}, {Z:0.##}) yaw {Yaw:0.#} pitch {Pitch:0.#}";
     }
 
+    /// <summary>
+    /// A player near the region, from an <c>entities</c> message. Position is the feet in world coordinates;
+    /// angles are Minecraft's (see <see cref="DevicePose"/>), <see cref="Yaw"/> for the body.
+    /// </summary>
+    public sealed class PlayerInfo
+    {
+        public string Id;
+        public string Name;
+        public double X, Y, Z;
+        public float Yaw, HeadYaw, Pitch;
+        public bool Sneaking;
+    }
+
     public sealed class BlockUpdate
     {
         public List<BlockChange> Blocks = new List<BlockChange>();

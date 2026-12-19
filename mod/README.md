@@ -44,6 +44,11 @@ Floating head (one per viewer, an item display showing a player head; vanilla cl
 `headYawOffset` (degrees, if the head faces the wrong way). Heads are removed when the server stops and
 any left in a saved world are not loaded again.
 
+Players on the table (viewers draw other players as tiny figures with their names): `playersEnabled`
+(default true), `playersMargin` (players up to this many blocks outside the region count too, default 2),
+`playersIntervalTicks` (ticks between updates, default 2 = 10 a second; nothing is sent while nobody moves).
+Spectators and invisible players are left out.
+
 ## Commands (op level 2)
 - `/artable info`: show the region, viewer server address and connected viewers
 - `/artable origin <x y z>`: move the region's minimum corner (uses your current dimension) and save

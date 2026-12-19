@@ -308,7 +308,9 @@ namespace ArTable.Viewer
             }
             else if (region != null)
             {
-                lines.Add($"Region {region.Region}  {session.SectionsReceived}/{region.SectionCount} sections");
+                int players = session.Players.Count;
+                lines.Add($"Region {region.Region}  {session.SectionsReceived}/{region.SectionCount} sections, " +
+                          (players == 1 ? "1 player" : $"{players} players"));
                 if (viewer.LastPose is DevicePose pose)
                     lines.Add($"You (head) at {pose.X:0} {pose.Y:0} {pose.Z:0}, {pose.HeadSize:0.#} blocks");
                 string target = viewer.Target is BlockHit hit

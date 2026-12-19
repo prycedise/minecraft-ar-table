@@ -144,6 +144,36 @@ class StreamServerTest {
 	}
 
 	@Test
+	void entitiesOnlyWhenChangedAndToLateViewers() throws Exception {
+		Client a = connect();
+		a.send(Protocol.clientHello("a"));
+		a.next();
+		receiveFullState(a, new HashMap<>());
+
+		List<Protocol.PlayerInfo> steve = List.of(new Protocol.PlayerInfo("id-1", "Steve", 1.5, 64, 10.25, 90, 80, 10, false));
+		serverThread.submit(() -> server.broadcastEntities(steve)).get();
+		assertEquals("Steve", Protocol.parseEntities(a.next()).get(0).name());
+		// the same list again is not resent: the next message a sees is the block update
+		serverThread.submit(() -> server.broadcastEntities(steve)).get();
+		serverThread.submit(() -> server.broadcastBlockUpdates(List.of(new Protocol.BlockChange(0, 61, 9, "minecraft:dirt")))).get();
+		assertEquals(Protocol.BLOCK_UPDATE, Protocol.type(a.next()));
+
+		// a viewer joining later gets the current players right after its snapshot
+		Client b = connect();
+		b.send(Protocol.clientHello("b"));
+		b.next();
+		receiveFullState(b, new HashMap<>());
+		assertEquals(steve.get(0).id(), Protocol.parseEntities(b.next()).get(0).id());
+
+		// an empty list is sent once when everyone leaves
+		serverThread.submit(() -> server.broadcastEntities(List.of())).get();
+		assertTrue(Protocol.parseEntities(a.next()).isEmpty());
+		assertTrue(Protocol.parseEntities(b.next()).isEmpty());
+		a.closeBlocking();
+		b.closeBlocking();
+	}
+
+	@Test
 	void rejectsWrongProtocolVersion() throws Exception {
 		Client c = connect();
 		c.send("{\"type\":\"hello\",\"protocol\":99,\"client\":\"old\"}");

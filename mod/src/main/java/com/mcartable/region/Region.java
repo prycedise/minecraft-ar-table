@@ -31,6 +31,13 @@ public record Region(int originX, int originY, int originZ, int sizeX, int sizeY
 				&& z >= originZ && z <= maxZ();
 	}
 
+	/** True if the point (decimal world coordinates) is inside the region grown by {@code margin} blocks on every side. */
+	public boolean near(double x, double y, double z, double margin) {
+		return x >= originX - margin && x < originX + sizeX + margin
+				&& y >= originY - margin && y < originY + sizeY + margin
+				&& z >= originZ - margin && z < originZ + sizeZ + margin;
+	}
+
 	public Region withOrigin(int x, int y, int z) {
 		return new Region(x, y, z, sizeX, sizeY, sizeZ);
 	}

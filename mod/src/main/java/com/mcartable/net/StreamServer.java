@@ -42,6 +42,8 @@ public class StreamServer extends WebSocketServer {
 	/** Where block textures come from; null sends none (viewers fall back to flat colours). */
 	private volatile TextureLibrary textures;
 	private volatile Exception startError;
+	/** The last entities message sent, so unchanged lists are not resent and new viewers get it. Server thread. */
+	private String lastEntities;
 
 	/** Per-connection state, stored as the connection's attachment. */
 	private static final class Session {
@@ -299,6 +301,9 @@ public class StreamServer extends WebSocketServer {
 				conn.send(tex);
 			}
 			messages.forEach(conn::send);
+			if (lastEntities != null) {
+				conn.send(lastEntities);
+			}
 			s.ready = true;
 		}
 	}
@@ -331,6 +336,21 @@ public class StreamServer extends WebSocketServer {
 			if (tex != null) {
 				conn.send(tex);
 			}
+			conn.send(message);
+		}
+	}
+
+	/**
+	 * Sends the players near the region to every viewer that has its snapshot, unless the list is the same
+	 * as last time. Call on the server thread.
+	 */
+	public void broadcastEntities(List<Protocol.PlayerInfo> players) {
+		String message = Protocol.entities(players);
+		if (message.equals(lastEntities)) {
+			return;
+		}
+		lastEntities = message;
+		for (WebSocket conn : readyViewers()) {
 			conn.send(message);
 		}
 	}

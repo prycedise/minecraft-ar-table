@@ -25,6 +25,17 @@ namespace ArTable.Core.World
             return new DevicePose(x, y, z, yaw, pitch, headSize);
         }
 
+        /// <summary>A world position (decimal block coordinates) in mesh space: the inverse of <see cref="ToWorld"/>.</summary>
+        public static (float x, float y, float z) ToMesh(Region region, double x, double y, double z) =>
+            ((float)(x - region.OriginX), (float)(y - region.OriginY), (float)(region.OriginZ - z));
+
+        /// <summary>
+        /// The rotation about Y, in Unity degrees, that turns an object's +Z to face along a Minecraft yaw in
+        /// mesh space. Minecraft faces <c>(-sin yaw, cos yaw)</c> in x/z; negating z makes that Unity's
+        /// <c>(sin a, cos a)</c> with <c>a = yaw + 180</c>.
+        /// </summary>
+        public static float MeshYaw(float minecraftYaw) => minecraftYaw + 180f;
+
         /// <summary>
         /// Minecraft yaw and pitch for a direction in world space. Minecraft's look vector is
         /// <c>(-sin(yaw) cos(pitch), -sin(pitch), cos(yaw) cos(pitch))</c>; this inverts it.

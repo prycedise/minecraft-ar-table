@@ -63,6 +63,13 @@ public final class ArTableConfig {
 	/** Added to the head's yaw, in degrees, in case the model faces the wrong way. */
 	public float headYawOffset = 0;
 
+	/** Send the other players near the region to viewers, which show them as tiny figures on the table. */
+	public boolean playersEnabled = true;
+	/** Players up to this many blocks outside the region are shown too (they stand at the table's edge). */
+	public int playersMargin = 2;
+	/** Game ticks between player updates: 2 is 10 a second. Viewers smooth the movement in between. */
+	public int playersIntervalTicks = 2;
+
 	public Region region() {
 		return new Region(originX, originY, originZ, sizeX, sizeY, sizeZ);
 	}

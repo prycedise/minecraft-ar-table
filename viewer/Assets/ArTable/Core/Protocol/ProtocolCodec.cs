@@ -22,6 +22,7 @@ namespace ArTable.Core.Protocol
         public const string Pose = "pose";
         public const string Edit = "edit";
         public const string BlockTexturesType = "block_textures";
+        public const string EntitiesType = "entities";
 
         // ---- encoding (viewer to server) ----
 
@@ -274,6 +275,42 @@ namespace ArTable.Core.Protocol
                 throw new ProtocolException($"{what} must be a number");
             return (double)t;
         }
+        /// <summary>The players near the region. Angles and positions must be finite numbers.</summary>
+        public static List<PlayerInfo> ParseEntities(JObject o)
+        {
+            ExpectType(o, EntitiesType);
+            var players = new List<PlayerInfo>();
+            foreach (JToken t in GetArray(o, "players"))
+            {
+                if (!(t is JObject p))
+                    throw new ProtocolException("players entries must be objects");
+                if (!(p["position"] is JObject pos))
+                    throw new ProtocolException("missing object 'position'");
+                float yaw = (float)Finite(p["yaw"], "'yaw'");
+                players.Add(new PlayerInfo
+                {
+                    Id = GetString(p, "id"),
+                    Name = GetString(p, "name"),
+                    X = Finite(pos["x"], "'x'"),
+                    Y = Finite(pos["y"], "'y'"),
+                    Z = Finite(pos["z"], "'z'"),
+                    Yaw = yaw,
+                    HeadYaw = p["headYaw"] != null ? (float)Finite(p["headYaw"], "'headYaw'") : yaw,
+                    Pitch = (float)Finite(p["pitch"], "'pitch'"),
+                    Sneaking = p["sneaking"]?.Type == JTokenType.Boolean && (bool)p["sneaking"],
+                });
+            }
+            return players;
+        }
+
+        private static double Finite(JToken t, string what)
+        {
+            double d = AsDouble(t, what);
+            if (double.IsNaN(d) || double.IsInfinity(d))
+                throw new ProtocolException($"{what} must be finite");
+            return d;
+        }
+
         public static string ParseError(JObject o)
         {
             ExpectType(o, Error);

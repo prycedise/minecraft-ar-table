@@ -22,6 +22,17 @@ class RegionTest {
 	}
 
 	@Test
+	void nearWithMargin() {
+		Region r = new Region(10, 64, -5, 32, 32, 32);
+		assertTrue(r.near(10, 64, -5, 0));
+		assertTrue(r.near(41.99, 95.99, 26.99, 0));
+		assertFalse(r.near(42, 70, 0, 0), "the far face is exclusive");
+		assertTrue(r.near(43.5, 70, 0, 2));
+		assertFalse(r.near(44.1, 70, 0, 2));
+		assertTrue(r.near(10, 62.5, -7, 2));
+	}
+
+	@Test
 	void rejectsNonPositiveSize() {
 		assertThrows(IllegalArgumentException.class, () -> new Region(0, 0, 0, 0, 1, 1));
 	}

@@ -19,6 +19,7 @@ viewer                                server
   | <------  hello {protocol, server, minecraft}
   | <------  region_info {..., sectionCount: N}
   | <------  section_snapshot  x N
+  | <------  entities  (right after the snapshot, then whenever players near the region change)
   | <------  block_update ...  (any time after the snapshot)
   | <------  region_info + N x section_snapshot again if the region moves
 ```
@@ -121,8 +122,24 @@ in `textureSources`); none are shipped with the mod or viewer.
 {"type": "error", "message": "first message must be hello"}
 ```
 
-### `entities` (planned, milestone 7)
-Other players' positions in world coordinates. Not sent yet.
+### `entities`
+```json
+{"type": "entities", "players": [
+  {"id": "069a79f4-44e9-4726-a5be-fca90e38aaf5", "name": "Notch",
+   "position": {"x": 10.12, "y": 64.0, "z": -4.0}, "yaw": -45.0, "headYaw": 30.1, "pitch": 12.5,
+   "sneaking": true}]}
+```
+The players near the region, for the tiny figures on the table. The list is complete each time: a player
+missing from it has left, and an empty list means nobody is near.
+- Sent at most every `playersIntervalTicks` game ticks (default 2, so 10 a second), and only when the
+  list changed. Viewers should smooth the movement in between. A viewer also gets the current list right
+  after its snapshot (and after each resnapshot); a new `region_info` means "no players" until then.
+- Included: players in the streamed dimension within `playersMargin` blocks (default 2) of the region,
+  except spectators and invisible players. Off with `playersEnabled: false` in `config/artable.json`.
+- `id` is the player's UUID, `position` their feet in world coordinates, rounded to 1/100 block.
+- `yaw` is the body's facing, `headYaw` the head's, `pitch` the head's tilt, all Minecraft angles in
+  degrees rounded to 1/10 (see `pose`). `headYaw` may be left out (same as `yaw`).
+- `sneaking` is only present when true.
 
 ## Viewer to server
 

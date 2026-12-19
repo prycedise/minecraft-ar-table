@@ -96,6 +96,31 @@ class ProtocolTest {
 	}
 
 	@Test
+	void entitiesRoundTripRounded() throws Exception {
+		Protocol.PlayerInfo p = new Protocol.PlayerInfo("069a79f4-44e9-4726-a5be-fca90e38aaf5", "Notch",
+				10.123456, 64.0, -3.999, -45.04f, 30.06f, 12.5f, true);
+		String text = Protocol.entities(List.of(p, new Protocol.PlayerInfo("b", "Alex", 0, 0, 0, 0, 0, 0, false)));
+		List<Protocol.PlayerInfo> back = Protocol.parseEntities(Protocol.parse(text));
+		assertEquals(2, back.size());
+		Protocol.PlayerInfo q = back.get(0);
+		assertEquals(p.id(), q.id());
+		assertEquals("Notch", q.name());
+		assertEquals(10.12, q.x(), 1e-9);
+		assertEquals(-4.0, q.z(), 1e-9);
+		assertEquals(-45.0f, q.yaw(), 1e-4);
+		assertEquals(30.1f, q.headYaw(), 1e-4);
+		assertTrue(q.sneaking());
+		assertFalse(back.get(1).sneaking());
+		assertFalse(text.contains("-0.0"), text);
+		// the same player standing still gives the same text, so the server can skip it
+		assertEquals(text, Protocol.entities(List.of(
+				new Protocol.PlayerInfo(p.id(), "Notch", 10.1249, 64.0, -3.9951, -45.01f, 30.08f, 12.52f, true),
+				new Protocol.PlayerInfo("b", "Alex", 0.001, 0, -0.001, 0, 0, 0, false))));
+		assertTrue(Protocol.parseEntities(Protocol.parse(Protocol.entities(List.of()))).isEmpty());
+		assertThrows(ProtocolException.class, () -> Protocol.parseEntities(Protocol.parse("{\"type\":\"entities\",\"players\":[{\"id\":\"a\"}]}")));
+	}
+
+	@Test
 	void rejectsBadMessages() {
 		assertThrows(ProtocolException.class, () -> Protocol.parse("not json {"));
 		assertThrows(ProtocolException.class, () -> Protocol.parse("[1,2]"));

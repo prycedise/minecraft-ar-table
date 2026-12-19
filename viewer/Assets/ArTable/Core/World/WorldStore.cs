@@ -86,6 +86,31 @@ namespace ArTable.Core.World
             foreach (var pos in _sections.Keys) _dirty.Add(pos);
         }
 
+        /// <summary>
+        /// Rebuild only the sections that hold one of these states, and their neighbours (a state turning
+        /// from a cube into a model changes which faces next to it are hidden). Used when textures arrive:
+        /// the server sends them just before the first block that uses them, so usually nothing is marked.
+        /// </summary>
+        public int MarkDirtyContaining(IEnumerable<string> states)
+        {
+            var ids = new HashSet<int>();
+            foreach (string state in states)
+                if (Registry.TryGetId(state, out int id)) ids.Add(id);
+            if (ids.Count == 0) return 0;
+            var hits = new List<SectionPos>();
+            foreach (var kv in _sections)
+            {
+                foreach (int block in kv.Value)
+                {
+                    if (!ids.Contains(block)) continue;
+                    hits.Add(kv.Key);
+                    break;
+                }
+            }
+            foreach (var pos in hits) MarkDirtyWithNeighbours(pos);
+            return hits.Count;
+        }
+
         /// <summary>Returns up to <paramref name="max"/> dirty sections and clears them from the dirty set.</summary>
         public List<SectionPos> TakeDirty(int max = int.MaxValue)
         {

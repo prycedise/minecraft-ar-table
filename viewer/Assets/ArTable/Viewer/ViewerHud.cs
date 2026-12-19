@@ -79,7 +79,7 @@ namespace ArTable.Viewer
                 if (region != null)
                 {
                     GUILayout.Label($"Region {region.Region}\n{region.Dimension}\n" +
-                                    $"Sections {session.SectionsReceived}/{region.SectionCount}, meshes {viewer.MeshCount}, triangles {viewer.TriangleCount}");
+                                    $"Sections {session.SectionsReceived}/{region.SectionCount}, meshes {viewer.MeshCount}, triangles {viewer.TriangleCount}, players {viewer.PlayerCount}");
                 }
                 if (session.LastError != null)
                     GUILayout.Label("Last error: " + session.LastError);

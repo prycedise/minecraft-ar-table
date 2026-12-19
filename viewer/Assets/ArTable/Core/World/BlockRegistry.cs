@@ -82,6 +82,9 @@ namespace ArTable.Core.World
 
         public BlockInfo this[int id] => _blocks[id];
 
+        /// <summary>The id of a state already in the registry, without adding it.</summary>
+        public bool TryGetId(string state, out int id) => _ids.TryGetValue(state, out id);
+
         public int GetOrAdd(string state)
         {
             if (_ids.TryGetValue(state, out int id))

@@ -68,6 +68,7 @@ namespace ArTable.Viewer
         private Transform _highlight;
         private Material _highlightMaterial;
         private BlockHit? _target;
+        private PlayerFigures _players;
 
         public ViewerSession Session => _session;
         public Transform Content => _content;
@@ -76,6 +77,8 @@ namespace ArTable.Viewer
         public string Status => _status;
         public int MeshCount => _sectionObjects.Count;
         public int TriangleCount => _triangles;
+        /// <summary>Other players shown on the table.</summary>
+        public int PlayerCount => _players?.Count ?? 0;
         /// <summary>The last pose sent to the server, for display; null before the first one.</summary>
         public DevicePose? LastPose { get; private set; }
 
@@ -186,6 +189,7 @@ namespace ArTable.Viewer
                 foreach (Transform child in _content)
                     Destroy(child.gameObject);
             }
+            _players = new PlayerFigures(_content, blockMaterial);
             _session.Log += message => Debug.Log("[AR Table] " + message);
             _session.RegionReset += OnRegionReset;
         }
@@ -197,6 +201,7 @@ namespace ArTable.Viewer
             _textures.Update(_session.World.Textures); // before meshing, so new slices exist
             RebuildDirtySections();
             ApplyPlacement();
+            _players.Update(_session.Players, _session.World.Region, Camera.main, Time.deltaTime);
             SendPose();
             UpdateEditing();
         }
@@ -427,6 +432,7 @@ namespace ArTable.Viewer
         {
             // the connection was already closed in OnDisable, which Unity calls first
             _textures.Dispose();
+            _players?.Clear();
             foreach (var mf in _sectionObjects.Values)
                 if (mf != null) Destroy(mf.sharedMesh);
         }

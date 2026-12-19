@@ -26,6 +26,7 @@ public final class Protocol {
 	public static final String POSE = "pose";
 	public static final String EDIT = "edit";
 	public static final String BLOCK_TEXTURES = "block_textures";
+	public static final String ENTITIES = "entities";
 
 	private static final Gson GSON = new Gson();
 
@@ -52,6 +53,13 @@ public final class Protocol {
 	 * {@code headSize} is how big the device's user is at this scale, in blocks (0 = not sent).
 	 */
 	public record Pose(double x, double y, double z, float yaw, float pitch, double headSize) {}
+
+	/**
+	 * A player near the region, for the figures on the table. Position is the feet, in world coordinates.
+	 * {@code yaw} is the body's facing, {@code headYaw} the head's, both Minecraft angles like {@link Pose}.
+	 */
+	public record PlayerInfo(String id, String name, double x, double y, double z, float yaw, float headYaw,
+			float pitch, boolean sneaking) {}
 
 	// ---- encoding ----
 
@@ -182,6 +190,39 @@ public final class Protocol {
 		return GSON.toJson(o);
 	}
 
+	/**
+	 * The players near the region. Positions are rounded to 1/100 block and angles to 1/10 degree, so a
+	 * player standing still gives the same text every time and the server can skip resending it.
+	 */
+	public static String entities(List<PlayerInfo> players) {
+		JsonObject o = message(ENTITIES);
+		JsonArray arr = new JsonArray();
+		for (PlayerInfo p : players) {
+			JsonObject e = new JsonObject();
+			e.addProperty("id", p.id());
+			e.addProperty("name", p.name());
+			JsonObject position = new JsonObject();
+			position.addProperty("x", round(p.x(), 100));
+			position.addProperty("y", round(p.y(), 100));
+			position.addProperty("z", round(p.z(), 100));
+			e.add("position", position);
+			e.addProperty("yaw", round(p.yaw(), 10));
+			e.addProperty("headYaw", round(p.headYaw(), 10));
+			e.addProperty("pitch", round(p.pitch(), 10));
+			if (p.sneaking()) {
+				e.addProperty("sneaking", true);
+			}
+			arr.add(e);
+		}
+		o.add("players", arr);
+		return GSON.toJson(o);
+	}
+
+	private static double round(double value, double steps) {
+		double r = Math.round(value * steps) / steps;
+		return r == 0 ? 0 : r; // no "-0.0"
+	}
+
 	public static String error(String messageText) {
 		JsonObject o = message(ERROR);
 		o.addProperty("message", messageText);
@@ -292,6 +333,27 @@ public final class Protocol {
 			case PLACE -> new Edit(PLACE, x, y, z, string(o, "state"));
 			default -> throw new ProtocolException("'action' must be 'break' or 'place'");
 		};
+	}
+
+	public static List<PlayerInfo> parseEntities(JsonObject o) throws ProtocolException {
+		expectType(o, ENTITIES);
+		List<PlayerInfo> out = new ArrayList<>();
+		for (JsonElement e : array(o, "players")) {
+			if (!e.isJsonObject()) {
+				throw new ProtocolException("players entries must be objects");
+			}
+			JsonObject p = e.getAsJsonObject();
+			JsonElement pos = p.get("position");
+			if (pos == null || !pos.isJsonObject()) {
+				throw new ProtocolException("missing object 'position'");
+			}
+			JsonObject v = pos.getAsJsonObject();
+			boolean sneaking = p.has("sneaking") && p.get("sneaking").isJsonPrimitive() && p.get("sneaking").getAsBoolean();
+			double yaw = number(p, "yaw");
+			out.add(new PlayerInfo(string(p, "id"), string(p, "name"), number(v, "x"), number(v, "y"), number(v, "z"),
+					(float) yaw, (float) (p.has("headYaw") ? number(p, "headYaw") : yaw), (float) number(p, "pitch"), sneaking));
+		}
+		return out;
 	}
 
 	public static String parseError(JsonObject o) throws ProtocolException {

@@ -17,6 +17,10 @@ namespace ArTable.Core.Net
         public int SectionsReceived { get; private set; }
         public bool SnapshotComplete => RegionInfo != null && SectionsReceived >= RegionInfo.SectionCount;
         public string LastError { get; private set; }
+        /// <summary>Other players near the region, from the latest <c>entities</c> message.</summary>
+        public IReadOnlyList<PlayerInfo> Players { get; private set; } = new List<PlayerInfo>();
+        /// <summary>Goes up whenever <see cref="Players"/> is replaced.</summary>
+        public int PlayersVersion { get; private set; }
 
         /// <summary>Raised when a new region starts; carries the sections that no longer exist.</summary>
         public event Action<RegionInfo, List<SectionPos>> RegionReset;
@@ -41,6 +45,8 @@ namespace ArTable.Core.Net
                     case ProtocolCodec.RegionInfoType:
                         RegionInfo = ProtocolCodec.ParseRegionInfo(msg);
                         SectionsReceived = 0;
+                        Players = new List<PlayerInfo>(); // the server sends them again after the snapshot
+                        PlayersVersion++;
                         var removed = World.Reset(RegionInfo.Region);
                         RegionReset?.Invoke(RegionInfo, removed);
                         Log?.Invoke($"Region {RegionInfo.Region} in {RegionInfo.Dimension}, {RegionInfo.SectionCount} sections");
@@ -60,8 +66,13 @@ namespace ArTable.Core.Net
                     case ProtocolCodec.BlockTexturesType:
                         var textures = ProtocolCodec.ParseBlockTextures(msg);
                         World.Textures.Add(textures);
-                        World.MarkAllDirty();
+                        World.MarkDirtyContaining(textures.Blocks.Keys);
+                        World.MarkDirtyContaining(textures.Models.Keys);
                         Log?.Invoke($"Textures: {textures.Blocks.Count} block states, {textures.Textures.Count} new images ({World.Textures.SliceCount - 1} in all)");
+                        break;
+                    case ProtocolCodec.EntitiesType:
+                        Players = ProtocolCodec.ParseEntities(msg);
+                        PlayersVersion++;
                         break;
                     case ProtocolCodec.Error:
                         Report("server error: " + ProtocolCodec.ParseError(msg));

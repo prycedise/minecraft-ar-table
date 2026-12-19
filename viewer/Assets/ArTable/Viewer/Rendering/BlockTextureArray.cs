@@ -13,40 +13,79 @@ namespace ArTable.Viewer.Rendering
         public const int Size = 16;
         private static readonly int GlobalId = Shader.PropertyToID("_ArTableBlocks");
 
+        /// <summary>The array grows in steps of this many slices, so new textures rarely mean a new array.</summary>
+        private const int Growth = 32;
+
         private Texture2DArray _array;
         private int _version = -1;
+        /// <summary>Decoded pixels per slice and the PNG they came from, so only new or replaced PNGs are decoded.</summary>
+        private readonly System.Collections.Generic.List<Color32[]> _pixels = new System.Collections.Generic.List<Color32[]>();
+        private readonly System.Collections.Generic.List<byte[]> _decodedFrom = new System.Collections.Generic.List<byte[]>();
+        private Texture2D _scratch;
 
         public int Slices => _array != null ? _array.depth : 0;
+        /// <summary>PNGs decoded so far, for tests and stats.</summary>
+        public int Decodes { get; private set; }
 
-        /// <summary>Rebuilds the array if textures arrived since last time. Call on the main thread.</summary>
+        /// <summary>
+        /// Brings the array up to date if textures arrived since last time: decodes only the new or replaced
+        /// PNGs and writes only those slices, unless the array had to grow. Call on the main thread.
+        /// </summary>
         public void Update(BlockTextureStore store)
         {
             if (_array != null && store.Version == _version) return;
             _version = store.Version;
             int count = Mathf.Max(1, store.SliceCount);
-            if (_array == null || _array.depth != count)
+
+            bool fresh = false;
+            if (_array == null || _array.depth < count)
             {
                 if (_array != null) Object.Destroy(_array);
-                _array = new Texture2DArray(Size, Size, count, TextureFormat.RGBA32, true)
+                int depth = (count + Growth - 1) / Growth * Growth;
+                _array = new Texture2DArray(Size, Size, depth, TextureFormat.RGBA32, true)
                 {
                     name = "Block textures",
                     filterMode = FilterMode.Point,
                     wrapMode = TextureWrapMode.Repeat,
                     anisoLevel = 0,
                 };
+                fresh = true;
             }
 
-            var white = new Color32[Size * Size];
-            for (int i = 0; i < white.Length; i++) white[i] = new Color32(255, 255, 255, 255);
-            _array.SetPixels32(white, 0, 0);
-            var scratch = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (_pixels.Count == 0)
+            {
+                var white = new Color32[Size * Size];
+                for (int i = 0; i < white.Length; i++) white[i] = new Color32(255, 255, 255, 255);
+                _pixels.Add(white);
+                _decodedFrom.Add(null);
+            }
+            bool changed = fresh;
+            if (fresh) _array.SetPixels32(_pixels[0], 0, 0);
             for (int slice = 1; slice < count; slice++)
             {
-                Color32[] pixels = Decode(store.Png(slice), scratch) ?? Missing();
+                byte[] png = store.Png(slice);
+                if (slice < _pixels.Count && ReferenceEquals(_decodedFrom[slice], png))
+                {
+                    if (fresh) _array.SetPixels32(_pixels[slice], slice, 0);
+                    continue;
+                }
+                if (_scratch == null) _scratch = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                Color32[] pixels = Decode(png, _scratch) ?? Missing();
+                Decodes++;
+                if (slice < _pixels.Count)
+                {
+                    _pixels[slice] = pixels;
+                    _decodedFrom[slice] = png;
+                }
+                else
+                {
+                    _pixels.Add(pixels);
+                    _decodedFrom.Add(png);
+                }
                 _array.SetPixels32(pixels, slice, 0);
+                changed = true;
             }
-            Object.Destroy(scratch);
-            _array.Apply(true, false);
+            if (changed) _array.Apply(true, false);
             Shader.SetGlobalTexture(GlobalId, _array);
         }
 
@@ -82,7 +121,11 @@ namespace ArTable.Viewer.Rendering
         public void Dispose()
         {
             if (_array != null) Object.Destroy(_array);
+            if (_scratch != null) Object.Destroy(_scratch);
             _array = null;
+            _scratch = null;
+            _pixels.Clear();
+            _decodedFrom.Clear();
         }
     }
 }

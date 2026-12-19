@@ -13,6 +13,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -41,6 +42,7 @@ public final class RegionStreamer implements RegionSource {
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 	private volatile ServerLevel level;
 	private volatile Region region;
+	private int ticksSincePlayers;
 
 	private RegionStreamer(MinecraftServer server, ArTableConfig config, String minecraftVersion, String modVersion) {
 		this.server = server;
@@ -102,6 +104,24 @@ public final class RegionStreamer implements RegionSource {
 			heads.tick(level, region, streamServer.viewerPoses());
 		}
 		flush();
+		if (config.playersEnabled && ++ticksSincePlayers >= Math.max(1, config.playersIntervalTicks)) {
+			ticksSincePlayers = 0;
+			streamServer.broadcastEntities(nearbyPlayers());
+		}
+	}
+
+	/** Players (not spectators or invisible ones) in the streamed level near the region. */
+	private List<Protocol.PlayerInfo> nearbyPlayers() {
+		Region r = region;
+		List<Protocol.PlayerInfo> out = new ArrayList<>();
+		for (ServerPlayer p : level.players()) {
+			if (p.isSpectator() || p.isInvisible() || !r.near(p.getX(), p.getY(), p.getZ(), Math.max(0, config.playersMargin))) {
+				continue;
+			}
+			out.add(new Protocol.PlayerInfo(p.getUUID().toString(), p.getGameProfile().name(), p.getX(), p.getY(), p.getZ(),
+					p.getYRot(), p.getYHeadRot(), p.getXRot(), p.isCrouching()));
+		}
+		return out;
 	}
 
 	/** True for a floating head saved in the world by an earlier run; those are not loaded again. */
