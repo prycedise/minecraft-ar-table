@@ -69,6 +69,7 @@ namespace ArTable.Viewer
         private Material _highlightMaterial;
         private BlockHit? _target;
         private PlayerFigures _players;
+        private readonly HashSet<string> _texturesRequested = new HashSet<string>();
 
         public ViewerSession Session => _session;
         public Transform Content => _content;
@@ -117,6 +118,34 @@ namespace ArTable.Viewer
                 _nextConnectTime = 0f;
             }
         }
+
+        /// <summary>Sends a text frame to the server if connected (e.g. a textures_request). Returns false if not connected.</summary>
+        public bool Send(string message)
+        {
+            if (_connection == null || _connection.State != ConnectionState.Open) return false;
+            _ = _connection.SendAsync(message);
+            return true;
+        }
+
+        /// <summary>
+        /// Asks the server for the textures of block states it has not described yet (inventory icons). Each
+        /// state is asked for once per connection; the server sends only what this viewer is missing.
+        /// </summary>
+        public void RequestTextures(IEnumerable<string> states)
+        {
+            var ask = new List<string>();
+            foreach (string s in states)
+                if (!string.IsNullOrEmpty(s) && !_session.World.Textures.Has(s) && !_texturesRequested.Contains(s)) ask.Add(s);
+            for (int start = 0; start < ask.Count; start += ProtocolCodec.MaxTextureRequest)
+            {
+                var part = ask.GetRange(start, Math.Min(ProtocolCodec.MaxTextureRequest, ask.Count - start));
+                if (!Send(ProtocolCodec.TexturesRequest(part))) return;
+                foreach (string s in part) _texturesRequested.Add(s);
+            }
+        }
+
+        /// <summary>The material the miniature is drawn with (also used for inventory icons and figures).</summary>
+        public Material BlockMaterial => blockMaterial;
 
         /// <summary>Raised when a new region arrives (position or size may have changed).</summary>
         public event Action RegionChanged;
@@ -190,6 +219,7 @@ namespace ArTable.Viewer
                     Destroy(child.gameObject);
             }
             _players = new PlayerFigures(_content, blockMaterial);
+            HotbarPrefs.Load(Tool.Hotbar);
             _session.Log += message => Debug.Log("[AR Table] " + message);
             _session.RegionReset += OnRegionReset;
         }
@@ -232,7 +262,7 @@ namespace ArTable.Viewer
             else
             {
                 var (x, y, z) = t.Adjacent;
-                if (!_session.RegionInfo.Region.Contains(x, y, z)) return;
+                if (!_session.RegionInfo.Region.Contains(x, y, z) || Tool.Block == null) return;
                 message = ProtocolCodec.EditMessage(ProtocolCodec.Place, x, y, z, Tool.Block);
             }
             _ = _connection.SendAsync(message);
@@ -346,6 +376,7 @@ namespace ArTable.Viewer
                 return;
             }
             _connection = new WebSocketConnection(uri);
+            _texturesRequested.Clear(); // a new connection: the server has forgotten what it sent
             _ = _connection.ConnectAsync(ViewerSession.HelloMessage("unity-" + _platform.DisplayName.ToLowerInvariant(), _token),
                 TimeSpan.FromSeconds(5));
         }

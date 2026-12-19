@@ -63,6 +63,8 @@ public class StreamServer extends WebSocketServer {
 		}
 		/** True once the full snapshot has been sent; only then does the viewer get block updates. */
 		volatile boolean ready;
+		/** The block catalog goes once per connection. Server thread only. */
+		boolean catalogSent;
 	}
 
 	public StreamServer(InetSocketAddress address, Executor serverThread, RegionSource source,
@@ -152,6 +154,7 @@ public class StreamServer extends WebSocketServer {
 				}
 			}
 			case Protocol.EDIT -> handleEdit(conn, session, msg);
+			case Protocol.TEXTURES_REQUEST -> handleTexturesRequest(conn, session, msg);
 			case Protocol.HELLO -> conn.send(Protocol.error("already said hello"));
 			default -> conn.send(Protocol.error("unknown message type '" + type + "'"));
 		}
@@ -202,6 +205,23 @@ public class StreamServer extends WebSocketServer {
 			String problem = source.applyEdit(edit);
 			if (problem != null && conn.isOpen()) {
 				conn.send(Protocol.error("edit refused: " + problem));
+			}
+		});
+	}
+
+	/** Inventory icons: textures for blocks the viewer has not seen in the region yet. */
+	private void handleTexturesRequest(WebSocket conn, Session session, JsonObject msg) {
+		List<String> states;
+		try {
+			states = Protocol.parseTexturesRequest(msg);
+		} catch (ProtocolException e) {
+			conn.send(Protocol.error("bad textures_request: " + e.getMessage()));
+			return;
+		}
+		serverThread.execute(() -> {
+			String tex = texturesFor(session, new java.util.LinkedHashSet<>(states));
+			if (tex != null && conn.isOpen()) {
+				conn.send(tex);
 			}
 		});
 	}
@@ -303,6 +323,13 @@ public class StreamServer extends WebSocketServer {
 			messages.forEach(conn::send);
 			if (lastEntities != null) {
 				conn.send(lastEntities);
+			}
+			if (!s.catalogSent) {
+				s.catalogSent = true;
+				List<Protocol.CatalogTab> catalog = source.catalog();
+				if (!catalog.isEmpty()) {
+					conn.send(Protocol.blockCatalog(catalog));
+				}
 			}
 			s.ready = true;
 		}

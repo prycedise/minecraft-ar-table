@@ -17,4 +17,9 @@ public interface RegionSource extends RegionScanner.BlockReader {
 	default String applyEdit(Protocol.Edit edit) {
 		return "edits are not supported";
 	}
+
+	/** The blocks viewers may place, by tab, for their inventory. Empty if there is none. */
+	default java.util.List<Protocol.CatalogTab> catalog() {
+		return java.util.List.of();
+	}
 }

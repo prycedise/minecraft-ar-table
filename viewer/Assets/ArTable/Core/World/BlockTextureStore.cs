@@ -48,6 +48,9 @@ namespace ArTable.Core.World
         public string SliceName(int slice) => _names[slice];
         public byte[] Png(int slice) => _pngs[slice];
 
+        /// <summary>True if the server has described this state (as a cube or a model).</summary>
+        public bool Has(string state) => _faces.ContainsKey(state) || _models.ContainsKey(state);
+
         public void Add(BlockTextures message)
         {
             foreach (var t in message.Textures)

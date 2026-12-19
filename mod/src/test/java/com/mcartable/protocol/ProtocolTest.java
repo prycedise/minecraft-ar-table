@@ -121,6 +121,21 @@ class ProtocolTest {
 	}
 
 	@Test
+	void catalogAndTextureRequestRoundTrip() throws Exception {
+		List<Protocol.CatalogTab> tabs = List.of(
+				new Protocol.CatalogTab("Building Blocks", List.of(
+						new Protocol.CatalogEntry("minecraft:stone", "Stone"),
+						new Protocol.CatalogEntry("minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]", "Oak Stairs"))),
+				new Protocol.CatalogTab("Redstone Blocks", List.of(new Protocol.CatalogEntry("minecraft:lever[face=wall,facing=north,powered=false]", "Lever"))));
+		assertEquals(tabs, Protocol.parseBlockCatalog(Protocol.parse(Protocol.blockCatalog(tabs))));
+		assertThrows(ProtocolException.class, () -> Protocol.parseBlockCatalog(Protocol.parse(
+				"{\"type\":\"block_catalog\",\"tabs\":[{\"name\":\"x\",\"blocks\":[[\"minecraft:stone\"]]}]}")));
+
+		List<String> states = List.of("minecraft:stone", "minecraft:glass");
+		assertEquals(states, Protocol.parseTexturesRequest(Protocol.parse(Protocol.texturesRequest(states))));
+	}
+
+	@Test
 	void rejectsBadMessages() {
 		assertThrows(ProtocolException.class, () -> Protocol.parse("not json {"));
 		assertThrows(ProtocolException.class, () -> Protocol.parse("[1,2]"));

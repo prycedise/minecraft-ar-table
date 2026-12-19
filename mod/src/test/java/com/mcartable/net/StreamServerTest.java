@@ -42,7 +42,10 @@ class StreamServerTest {
 			edits.add(edit);
 			return edit.y() > 1000 ? "too high" : null;
 		}
+		@Override public List<Protocol.CatalogTab> catalog() { return catalog; }
 	};
+	/** Empty in most tests, so no catalog message follows the snapshot. */
+	private volatile List<Protocol.CatalogTab> catalog = List.of();
 
 	private static long key(int x, int y, int z) {
 		return ((long) x & 0x1FFFFF) << 42 | ((long) y & 0x1FFFFF) << 21 | ((long) z & 0x1FFFFF);
@@ -171,6 +174,29 @@ class StreamServerTest {
 		assertTrue(Protocol.parseEntities(b.next()).isEmpty());
 		a.closeBlocking();
 		b.closeBlocking();
+	}
+
+	@Test
+	void catalogOncePerConnectionAndTextureRequestsChecked() throws Exception {
+		catalog = List.of(new Protocol.CatalogTab("Building Blocks",
+				List.of(new Protocol.CatalogEntry("minecraft:stone", "Stone"))));
+		Client c = connect();
+		c.send(Protocol.clientHello("junit"));
+		c.next();
+		receiveFullState(c, new HashMap<>());
+		List<Protocol.CatalogTab> tabs = Protocol.parseBlockCatalog(c.next());
+		assertEquals("Stone", tabs.get(0).blocks().get(0).name());
+
+		// a resnapshot does not send the catalog again
+		serverThread.submit(server::resendFullState).get();
+		receiveFullState(c, new HashMap<>());
+		serverThread.submit(() -> server.broadcastBlockUpdates(List.of(new Protocol.BlockChange(0, 61, 9, "minecraft:dirt")))).get();
+		assertEquals(Protocol.BLOCK_UPDATE, Protocol.type(c.next()));
+
+		// too many states is refused; without a texture library a good request is just ignored
+		c.send(Protocol.texturesRequest(java.util.Collections.nCopies(Protocol.MAX_TEXTURE_REQUEST + 1, "minecraft:stone")));
+		assertTrue(Protocol.parseError(c.next()).contains("at most"));
+		c.closeBlocking();
 	}
 
 	@Test

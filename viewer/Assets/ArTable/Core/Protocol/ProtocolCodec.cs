@@ -23,6 +23,10 @@ namespace ArTable.Core.Protocol
         public const string Edit = "edit";
         public const string BlockTexturesType = "block_textures";
         public const string EntitiesType = "entities";
+        public const string BlockCatalogType = "block_catalog";
+        public const string TexturesRequestType = "textures_request";
+        /// <summary>Most states one textures_request may carry (the server refuses more).</summary>
+        public const int MaxTextureRequest = 512;
 
         // ---- encoding (viewer to server) ----
 
@@ -301,6 +305,39 @@ namespace ArTable.Core.Protocol
                 });
             }
             return players;
+        }
+
+        /// <summary>The inventory's tabs; each block is <c>[state, name]</c>.</summary>
+        public static List<CatalogTab> ParseBlockCatalog(JObject o)
+        {
+            ExpectType(o, BlockCatalogType);
+            var tabs = new List<CatalogTab>();
+            foreach (JToken t in GetArray(o, "tabs"))
+            {
+                if (!(t is JObject tab))
+                    throw new ProtocolException("tabs entries must be objects");
+                var result = new CatalogTab { Name = GetString(tab, "name") };
+                foreach (JToken b in GetArray(tab, "blocks"))
+                {
+                    if (!(b is JArray pair) || pair.Count < 2)
+                        throw new ProtocolException("blocks entries must be [state, name]");
+                    result.Blocks.Add(new CatalogEntry { State = AsString(pair[0], "block state"), Name = AsString(pair[1], "block name") });
+                }
+                tabs.Add(result);
+            }
+            return tabs;
+        }
+
+        /// <summary>Asks for the textures of block states the viewer has not seen yet (inventory icons).</summary>
+        public static string TexturesRequest(IEnumerable<string> states)
+        {
+            var arr = new JArray();
+            foreach (string s in states)
+            {
+                if (arr.Count >= MaxTextureRequest) break;
+                arr.Add(s);
+            }
+            return new JObject { ["type"] = TexturesRequestType, ["states"] = arr }.ToString(Formatting.None);
         }
 
         private static double Finite(JToken t, string what)

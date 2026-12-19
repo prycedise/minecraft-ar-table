@@ -19,6 +19,9 @@ namespace ArTable.Core.Net
         public string LastError { get; private set; }
         /// <summary>Other players near the region, from the latest <c>entities</c> message.</summary>
         public IReadOnlyList<PlayerInfo> Players { get; private set; } = new List<PlayerInfo>();
+        /// <summary>The blocks the inventory offers, by tab; empty until the server sends them.</summary>
+        public IReadOnlyList<CatalogTab> Catalog { get; private set; } = new List<CatalogTab>();
+        public int CatalogVersion { get; private set; }
         /// <summary>Goes up whenever <see cref="Players"/> is replaced.</summary>
         public int PlayersVersion { get; private set; }
 
@@ -73,6 +76,13 @@ namespace ArTable.Core.Net
                     case ProtocolCodec.EntitiesType:
                         Players = ProtocolCodec.ParseEntities(msg);
                         PlayersVersion++;
+                        break;
+                    case ProtocolCodec.BlockCatalogType:
+                        Catalog = ProtocolCodec.ParseBlockCatalog(msg);
+                        CatalogVersion++;
+                        int blocks = 0;
+                        foreach (var tab in Catalog) blocks += tab.Blocks.Count;
+                        Log?.Invoke($"Inventory: {blocks} blocks in {Catalog.Count} tabs");
                         break;
                     case ProtocolCodec.Error:
                         Report("server error: " + ProtocolCodec.ParseError(msg));

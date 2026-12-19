@@ -117,6 +117,18 @@ Multipart blocks (fences, walls) list the boxes of every part that applies.
 
 Textures are read at runtime from the player's own game files (the client jar, or resource packs named
 in `textureSources`); none are shipped with the mod or viewer.
+### `block_catalog`
+```json
+{"type": "block_catalog", "tabs": [
+  {"name": "Building Blocks", "blocks": [["minecraft:stone", "Stone"],
+     ["minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]", "Oak Stairs"]]},
+  {"name": "Redstone Blocks", "blocks": [["minecraft:lever[face=wall,facing=north,powered=false]", "Lever"]]}]}
+```
+The blocks a viewer can place from its inventory, sent once per connection right after the first
+snapshot. Tabs and order are the game's creative tabs, keeping only items that place a block (default
+state) and leaving out `editDeniedBlocks` and operator-only tabs. Each block is `[state, display name]`.
+Viewers ask for the icons' textures with `textures_request`.
+
 ### `error`
 ```json
 {"type": "error", "message": "first message must be hello"}
@@ -177,6 +189,14 @@ The server applies it only if the viewer sent the right `token` in its `hello` (
 `viewerToken` is empty), the position is inside the region, the block is not in `editDeniedBlocks`, and,
 for `place`, the target is air or replaceable. A refused edit gets an `error` reply; an applied one comes
 back to every viewer as a normal `block_update`.
+
+### `textures_request`
+```json
+{"type": "textures_request", "states": ["minecraft:tnt", "minecraft:oak_slab[type=bottom,waterlogged=false]"]}
+```
+Asks for the textures of block states the viewer has not seen in the region yet (inventory icons), at
+most 512 per message. The server answers with one `block_textures` holding what this viewer is missing
+(nothing if it already has them all, or the server has no textures). Allowed any time after `hello`.
 
 ## Security note
 

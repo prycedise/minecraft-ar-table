@@ -12,30 +12,17 @@ namespace ArTable.Viewer
             Place,
         }
 
-        /// <summary>Blocks offered for placing. Plain full cubes, so they show up in the miniature.</summary>
-        public static readonly string[] Blocks =
-        {
-            "minecraft:stone",
-            "minecraft:oak_planks",
-            "minecraft:cobblestone",
-            "minecraft:bricks",
-            "minecraft:glass",
-            "minecraft:oak_log[axis=y]",
-            "minecraft:dirt",
-            "minecraft:grass_block[snowy=false]",
-            "minecraft:sand",
-            "minecraft:white_wool",
-            "minecraft:red_wool",
-            "minecraft:gold_block",
-        };
-
         public ToolMode Mode { get; set; } = ToolMode.Look;
-        public int BlockIndex { get; private set; }
-        public string Block => Blocks[BlockIndex];
-        public string BlockLabel => Label(Block);
+
+        /// <summary>Nine blocks to place, filled from the inventory; the selected one is placed.</summary>
+        public Hotbar Hotbar { get; } = new Hotbar();
+
+        /// <summary>The block Place puts down; null if the selected hotbar slot is empty.</summary>
+        public string Block => Hotbar.SelectedState;
+        public string BlockLabel => Block == null ? "(empty)" : Label(Block);
 
         public void NextMode() => Mode = (ToolMode)(((int)Mode + 1) % 3);
-        public void NextBlock() => BlockIndex = (BlockIndex + 1) % Blocks.Length;
+        public void NextBlock() => Hotbar.Select(Hotbar.Selected + 1);
 
         /// <summary>"minecraft:oak_log[axis=y]" -> "Oak log"</summary>
         public static string Label(string state)

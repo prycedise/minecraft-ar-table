@@ -27,6 +27,16 @@ public final class Protocol {
 	public static final String EDIT = "edit";
 	public static final String BLOCK_TEXTURES = "block_textures";
 	public static final String ENTITIES = "entities";
+	public static final String BLOCK_CATALOG = "block_catalog";
+	public static final String TEXTURES_REQUEST = "textures_request";
+	/** Most states one textures_request may ask for. */
+	public static final int MAX_TEXTURE_REQUEST = 512;
+
+	/** A block the viewer can place from its inventory: its default state and display name. */
+	public record CatalogEntry(String state, String name) {}
+
+	/** One inventory tab (like the creative tabs): its name and blocks in order. */
+	public record CatalogTab(String name, List<CatalogEntry> blocks) {}
 
 	private static final Gson GSON = new Gson();
 
@@ -218,6 +228,35 @@ public final class Protocol {
 		return GSON.toJson(o);
 	}
 
+	/** The blocks a viewer can place, by tab. Each block is {@code [state, name]}. */
+	public static String blockCatalog(List<CatalogTab> tabs) {
+		JsonObject o = message(BLOCK_CATALOG);
+		JsonArray arr = new JsonArray();
+		for (CatalogTab tab : tabs) {
+			JsonObject t = new JsonObject();
+			t.addProperty("name", tab.name());
+			JsonArray blocks = new JsonArray();
+			for (CatalogEntry e : tab.blocks()) {
+				JsonArray b = new JsonArray();
+				b.add(e.state());
+				b.add(e.name());
+				blocks.add(b);
+			}
+			t.add("blocks", blocks);
+			arr.add(t);
+		}
+		o.add("tabs", arr);
+		return GSON.toJson(o);
+	}
+
+	public static String texturesRequest(List<String> states) {
+		JsonObject o = message(TEXTURES_REQUEST);
+		JsonArray arr = new JsonArray();
+		states.forEach(arr::add);
+		o.add("states", arr);
+		return GSON.toJson(o);
+	}
+
 	private static double round(double value, double steps) {
 		double r = Math.round(value * steps) / steps;
 		return r == 0 ? 0 : r; // no "-0.0"
@@ -352,6 +391,41 @@ public final class Protocol {
 			double yaw = number(p, "yaw");
 			out.add(new PlayerInfo(string(p, "id"), string(p, "name"), number(v, "x"), number(v, "y"), number(v, "z"),
 					(float) yaw, (float) (p.has("headYaw") ? number(p, "headYaw") : yaw), (float) number(p, "pitch"), sneaking));
+		}
+		return out;
+	}
+
+	public static List<CatalogTab> parseBlockCatalog(JsonObject o) throws ProtocolException {
+		expectType(o, BLOCK_CATALOG);
+		List<CatalogTab> tabs = new ArrayList<>();
+		for (JsonElement e : array(o, "tabs")) {
+			if (!e.isJsonObject()) {
+				throw new ProtocolException("tabs entries must be objects");
+			}
+			JsonObject t = e.getAsJsonObject();
+			List<CatalogEntry> blocks = new ArrayList<>();
+			for (JsonElement b : array(t, "blocks")) {
+				if (!b.isJsonArray() || b.getAsJsonArray().size() < 2) {
+					throw new ProtocolException("blocks entries must be [state, name]");
+				}
+				JsonArray pair = b.getAsJsonArray();
+				blocks.add(new CatalogEntry(asString(pair.get(0), "block state"), asString(pair.get(1), "block name")));
+			}
+			tabs.add(new CatalogTab(string(t, "name"), blocks));
+		}
+		return tabs;
+	}
+
+	/** The block states a viewer wants textures for (at most {@link #MAX_TEXTURE_REQUEST}). */
+	public static List<String> parseTexturesRequest(JsonObject o) throws ProtocolException {
+		expectType(o, TEXTURES_REQUEST);
+		JsonArray arr = array(o, "states");
+		if (arr.size() > MAX_TEXTURE_REQUEST) {
+			throw new ProtocolException("at most " + MAX_TEXTURE_REQUEST + " states per request");
+		}
+		List<String> out = new ArrayList<>(arr.size());
+		for (JsonElement e : arr) {
+			out.add(asString(e, "state"));
 		}
 		return out;
 	}

@@ -12,9 +12,21 @@ namespace ArTable.Core.World
         private readonly Dictionary<SectionPos, int[]> _sections = new Dictionary<SectionPos, int[]>();
         private readonly HashSet<SectionPos> _dirty = new HashSet<SectionPos>();
 
-        public BlockRegistry Registry { get; } = new BlockRegistry();
+        public BlockRegistry Registry { get; }
         /// <summary>Textures from the server; kept when the region changes.</summary>
-        public BlockTextureStore Textures { get; } = new BlockTextureStore();
+        public BlockTextureStore Textures { get; }
+
+        public WorldStore() : this(new BlockRegistry(), new BlockTextureStore()) { }
+
+        /// <summary>
+        /// A store that shares another's block ids and textures, e.g. a one-block world for inventory icons.
+        /// The texture store caches by block id, so it must only ever be shared along with its registry.
+        /// </summary>
+        public WorldStore(BlockRegistry registry, BlockTextureStore textures)
+        {
+            Registry = registry;
+            Textures = textures;
+        }
         public Region? Region { get; private set; }
         public IEnumerable<SectionPos> LoadedSections => _sections.Keys;
         public int LoadedSectionCount => _sections.Count;

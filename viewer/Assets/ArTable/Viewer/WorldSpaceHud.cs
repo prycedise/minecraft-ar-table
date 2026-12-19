@@ -81,7 +81,24 @@ namespace ArTable.Viewer
         {
             distance = 0f;
             _hovered = null;
+            _hotbar?.ClearHover();
+            // the inventory floats on its own and stays open while the wrist menu is hidden
+            if (_inventory != null && _inventory.Point(ray, pressed, out distance)) return true;
             if (_panel == null || !_panel.gameObject.activeInHierarchy) return false;
+
+            float slotDistance = 0f;
+            int slot = _hotbar != null ? _hotbar.HitTest(ray, out slotDistance) : -1;
+            if (slot >= 0)
+            {
+                distance = slotDistance;
+                if (pressed)
+                {
+                    viewer.Tool.Hotbar.Select(slot);
+                    viewer.Tool.Mode = EditTool.ToolMode.Place;
+                    HotbarPrefs.Save(viewer.Tool.Hotbar);
+                }
+                return true;
+            }
 
             bool onPanel = false;
             float best = float.MaxValue;
@@ -110,6 +127,8 @@ namespace ArTable.Viewer
         }
 
         private BoxCollider _panelCollider;
+        private InventoryPanel _inventory;
+        private WristHotbar _hotbar;
 
         private void Build()
         {
@@ -128,7 +147,9 @@ namespace ArTable.Viewer
 
             AddButton("action", "", () => (viewer.Platform as IPlatformHud)?.OnAction());
             AddButton("tool", "Tool", () => viewer.Tool.NextMode(), columns: 2);
-            AddButton("block", "Block", () => viewer.Tool.NextBlock(), columns: 2);
+            AddButton("inventory", "Inventory", () => _inventory.Toggle(), columns: 2);
+            _inventory = InventoryPanel.Create(viewer, textMaterial);
+            _hotbar = new WristHotbar(_panel, viewer, Width - 2 * Margin);
             AddButton("server", "Server address...", StartEditing, columns: 2);
             AddButton("password", "Password...", StartPassword, columns: 2);
 
@@ -345,7 +366,7 @@ namespace ArTable.Viewer
                 {
                     "action" => platformHud?.ActionLabel,
                     "tool" => "Tool: " + viewer.Tool.Mode,
-                    "block" => viewer.Tool.Mode == EditTool.ToolMode.Place ? "Block: " + viewer.Tool.BlockLabel : null,
+                    "inventory" => _inventory != null && _inventory.IsOpen ? "Close inventory" : "Inventory",
                     "colon" => _editingPassword ? null : ": port",
                     "connect" => _editingPassword ? "Save" : "Connect",
                     _ => b.Label.text,
@@ -368,6 +389,18 @@ namespace ArTable.Viewer
                 column++;
             }
             if (column > 0) y -= ButtonHeight + Gap;
+
+            // the hotbar under the buttons, like the bottom of the game's screen
+            if (_hotbar != null)
+            {
+                _hotbar.Root.gameObject.SetActive(!_editing);
+                if (!_editing)
+                {
+                    _hotbar.Root.localPosition = new Vector3(-Width / 2 + Margin, y, -0.0005f);
+                    _hotbar.Refresh();
+                    y -= _hotbar.Height + Gap;
+                }
+            }
             float height = -y + 0.004f;
 
             // the panel's bottom edge is at the follow point; background and collider cover everything

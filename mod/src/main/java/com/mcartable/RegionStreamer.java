@@ -43,6 +43,7 @@ public final class RegionStreamer implements RegionSource {
 	private volatile ServerLevel level;
 	private volatile Region region;
 	private int ticksSincePlayers;
+	private final List<Protocol.CatalogTab> catalog;
 
 	private RegionStreamer(MinecraftServer server, ArTableConfig config, String minecraftVersion, String modVersion) {
 		this.server = server;
@@ -52,6 +53,7 @@ public final class RegionStreamer implements RegionSource {
 		this.streamServer = new StreamServer(new InetSocketAddress(config.bindAddress, config.port), server,
 				this, "artable " + modVersion, minecraftVersion);
 		this.streamServer.setViewerToken(config.viewerToken);
+		this.catalog = BlockCatalog.build(server, config.editDeniedBlocks);
 		this.streamServer.setTextures(com.mcartable.textures.TextureLibrary.create(config.textureSources,
 				RegionStreamer.class.getClassLoader(), minecraftVersion));
 	}
@@ -192,6 +194,11 @@ public final class RegionStreamer implements RegionSource {
 	@Override
 	public String stateAt(int x, int y, int z) {
 		return BlockStateParser.serialize(level.getBlockState(cursor.set(x, y, z)));
+	}
+
+	@Override
+	public List<Protocol.CatalogTab> catalog() {
+		return catalog;
 	}
 
 	/** Applies a viewer's break or place after checking it. Server thread. */

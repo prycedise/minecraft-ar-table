@@ -71,6 +71,20 @@ namespace ArTable.Core.Protocol
         public bool Sneaking;
     }
 
+    /// <summary>A block in the inventory: the state placed and its display name ("Oak Stairs").</summary>
+    public sealed class CatalogEntry
+    {
+        public string State;
+        public string Name;
+    }
+
+    /// <summary>An inventory tab, like the game's creative tabs.</summary>
+    public sealed class CatalogTab
+    {
+        public string Name;
+        public List<CatalogEntry> Blocks = new List<CatalogEntry>();
+    }
+
     public sealed class BlockUpdate
     {
         public List<BlockChange> Blocks = new List<BlockChange>();
