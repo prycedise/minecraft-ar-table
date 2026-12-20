@@ -18,7 +18,8 @@ PC does the heavy work; the headset renders and sends input.
   and only new parts of the world travel. Resize the area from the wrist menu; each headset has its own.
 - **Follow a player:** pick anyone on the server from a list, nearest first, and the table keeps them in
   the middle as they walk, even after a teleport.
-- **Players and mobs:** other players are small figures with their names. Animals, monsters, villagers,
+- **Players and mobs:** other players appear with their own skins on the game's player model, with their
+  names above them, walking, looking around and crouching. Animals, monsters, villagers,
   dropped items, boats and minecarts show with the game's own models and textures (in single player and
   LAN worlds; boxes on a dedicated server), turning their heads and walking.
 - **Hands or controllers:** point with your right hand and pinch. Pinch with both hands to resize and
@@ -84,6 +85,6 @@ Tests: `cd mod; .\gradlew.bat build` runs the mod tests. The viewer's tests run 
 
 ## Status
 All the original milestones are done, plus a creative inventory, game-style block placement, moving and
-resizing the area from the headset, mobs on the table, and following a player. Ideas for next: players'
-real skins, mob layers (sheep wool, armour, saddles) and more animation. An Android phone (ARCore) layer
+resizing the area from the headset, mobs on the table, following a player and players' own skins. Ideas
+for next: capes, mob layers (sheep wool, armour, saddles) and more animation. An Android phone (ARCore) layer
 exists too, but only works on ARCore-certified phones.
