@@ -50,7 +50,7 @@ public final class RegionStreamer implements RegionSource {
 	private final MinecraftServer server;
 	private final ArTableConfig config;
 	private final StreamServer streamServer;
-	private final HeadManager heads;
+	private volatile HeadManager heads;
 	private final Set<Long> pending = ConcurrentHashMap.newKeySet();
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 	private volatile ServerLevel level;
@@ -359,6 +359,29 @@ public final class RegionStreamer implements RegionSource {
 		}
 		streamServer.setRegionLimits(limits());
 		streamServer.resendFullState();
+	}
+
+	/**
+	 * Makes settings changed in game take effect without a restart (the config already holds the new
+	 * values). Server thread.
+	 */
+	public void applySettings(java.util.Set<com.mcartable.settings.Settings.Effect> effects) {
+		for (com.mcartable.settings.Settings.Effect effect : effects) {
+			switch (effect) {
+				case PASSWORD -> streamServer.changeViewerToken(config.viewerToken);
+				case AREA -> regionChanged();
+				case LIMITS -> streamServer.setRegionLimits(limits());
+				case HEAD -> {
+					HeadManager old = heads;
+					if (old != null) {
+						old.removeAll();
+					}
+					heads = config.headEnabled ? new HeadManager(config.headPolicy(), config.headSkin, config.headYawOffset) : null;
+				}
+				case SKINS -> skins = createSkins();
+				case NONE -> { }
+			}
+		}
 	}
 
 	private RegionLimits limits() {

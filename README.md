@@ -40,10 +40,10 @@ PC does the heavy work; the headset renders and sends input.
 ## Quick start
 1. **Run the mod.** `cd mod`, then `.\gradlew.bat runClient` starts Minecraft with the mod (or copy
    the built jar from `mod/build/libs` into your Fabric `mods` folder). Open a world.
-2. **Pick a starting area and a password.** Edit `config/artable.json` (made on first launch):
-   `originX/Y/Z` is the default area's lowest corner, and `viewerToken` is the password for editing and
-   moving the area (empty = watch only). Restart Minecraft after changes. Allow Java through the Windows
-   firewall on private networks.
+2. **Pick a starting area and a password.** In the game, press **K** for the AR Table settings (single
+   player or LAN host), or use `/artable password set <password>` and `/artable area here`. The password is
+   for editing and moving the area (none = watch only). Everything is saved in `config/artable.json`. Allow
+   Java through the Windows firewall on private networks.
 3. **Install the app.** Build `viewer/Builds/ArTable.apk` (see [viewer/README.md](viewer/README.md)),
    then `adb install -r viewer/Builds/ArTable.apk`. Open **AR Table** from Unknown Sources in the
    headset and allow spatial data.

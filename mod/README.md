@@ -76,5 +76,21 @@ the world), so a far-away area loads and stays live; chunks that were not loaded
 - `/artable info`: show the region, viewer server address and connected viewers
 - `/artable origin <x y z>`: move the region's minimum corner (uses your current dimension) and save
 - `/artable scan`: read every block, log the 20 most common states, write the full list to `artable/region-dump.txt` in the game directory
+- `/artable settings`: list the settings that can be changed in game, with their values (the password is
+  hidden)
+- `/artable set <name> <value>`, `/artable get <name>`: change or show one of them, by its name in
+  `config/artable.json` (`viewerToken`, `originX/Y/Z`, `sizeX/Y/Z`, `headEnabled`, `headSkin`,
+  `playersEnabled`, `mobsEnabled`, `playerSkins`, `maxRegionWidth`, `maxRegionHeight`, `maxMobs`). Flags
+  take on/off. Changes are checked, saved to the config and take effect at once, no restart needed
+- `/artable password set <password>`, `/artable password clear`, `/artable password show`: the viewer
+  password. Viewers already connected are checked again: one that no longer has the right password can only
+  watch (and goes back to the default area). `show` tells only you
+- `/artable area here`: centre the default area on you (its floor a quarter of its height below your feet)
+- `/artable area size <width> <height> <depth>`: resize the default area
+
+Settings screen: in single player, or as the host of a LAN world, press **K** (change it under Controls,
+"AR Table") for a screen with the same settings: password, default area (with "Centre the area on me"),
+features and limits. Done applies and saves the changes; anything refused is shown in red. On someone
+else's server the screen only points to the commands.
 
 With `scanOnStart` on, a scan runs once when the server (or singleplayer world) has started.

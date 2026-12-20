@@ -10,6 +10,9 @@
 	"entrypoints": {
 		"main": [
 			"com.mcartable.ArTableMod"
+		],
+		"client": [
+			"com.mcartable.client.ArTableClient"
 		]
 	},
 	"mixins": [

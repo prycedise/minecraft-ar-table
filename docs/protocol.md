@@ -36,7 +36,8 @@ players) is about that viewer's area. Below, "the region" means the viewer's are
 3. The server replies `hello`, then `region_info`, then exactly `sectionCount` `section_snapshot` messages.
 4. After that it sends `block_update` whenever blocks inside the region change (batched once per game tick,
    20 per second at most).
-5. A new `region_info` means "throw away everything and rebuild": the region moved (`/artable origin`, or
+5. A new `region_info` means "throw away everything and rebuild": the region moved (`/artable origin`,
+   `/artable area`, the settings screen, or
    the viewer's `region_request`) or too many blocks changed in one tick (more than 4096). The
    `section_snapshot` messages follow as in step 3. The exception is a `region_info` with `"keep": true`
    (see `region_request`), which keeps what is still inside the new region.
@@ -241,7 +242,9 @@ Entity models as the game draws them, in its resting pose, sent once per connect
 {"type": "hello", "protocol": 0, "client": "android-viewer", "token": "secret"}
 ```
 `token` (optional) is the viewer password, `viewerToken` in `config/artable.json`. Without it, or with the
-wrong one, the viewer can watch but not edit.
+wrong one, the viewer can watch but not edit. If the password is changed in game while viewers are
+connected, each is checked again with the token it sent; one whose rights change gets a fresh `region_info`
+and snapshot (without `area` if it lost them, and on the default area).
 
 `region` (optional, with the password) asks to start with that area, usually the one the viewer had last
 time: `"region": {"origin": {"x": 200, "y": 60, "z": -40}, "size": {"x": 48, "y": 32, "z": 48}}`. It is

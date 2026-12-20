@@ -64,6 +64,8 @@ public class StreamServer extends WebSocketServer {
 		volatile String head;
 		/** True if the viewer's hello carried the right password. */
 		volatile boolean canEdit;
+		/** The password the viewer sent, checked again if the server's password changes. */
+		volatile String token = "";
 		/** Block states and texture names this viewer already has. Server thread only. */
 		final java.util.Set<String> sentStates = new java.util.HashSet<>();
 		final java.util.Set<String> sentTextures = new java.util.HashSet<>();
@@ -210,6 +212,7 @@ public class StreamServer extends WebSocketServer {
 			return;
 		}
 		session.client = hello.client();
+		session.token = hello.token();
 		session.canEdit = !viewerToken.isEmpty() && constantTimeEquals(viewerToken, hello.token());
 		LOGGER.info("Viewer '{}' said hello from {}{}", hello.client(), conn.getRemoteSocketAddress(),
 				session.canEdit ? " (may edit)" : hello.token().isEmpty() ? "" : " (wrong password, watch only)");
@@ -232,7 +235,7 @@ public class StreamServer extends WebSocketServer {
 	private void handleRegionRequest(WebSocket conn, Session session, JsonObject msg) {
 		if (!session.canEdit) {
 			conn.send(Protocol.error(viewerToken.isEmpty()
-					? "moving the area is off: set viewerToken in config/artable.json"
+					? "moving the area is off: set a viewer password in game (/artable password set)"
 					: "moving the area needs the viewer password"));
 			return;
 		}
@@ -315,7 +318,7 @@ public class StreamServer extends WebSocketServer {
 	private void handleEdit(WebSocket conn, Session session, JsonObject msg) {
 		if (!session.canEdit) {
 			conn.send(Protocol.error(viewerToken.isEmpty()
-					? "editing is off: set viewerToken in config/artable.json"
+					? "editing is off: set a viewer password in game (/artable password set)"
 					: "editing needs the viewer password"));
 			return;
 		}
@@ -419,6 +422,29 @@ public class StreamServer extends WebSocketServer {
 	/** Sets the viewer password; viewers that send it in their hello may edit. Empty turns editing off. */
 	public void setViewerToken(String token) {
 		viewerToken = token == null ? "" : token;
+	}
+
+	/**
+	 * Changes the password while viewers are connected: each one is checked again with the password it sent.
+	 * One that loses editing goes back to the default area; any whose rights change gets its area again (so
+	 * it knows whether it may move it). Server thread.
+	 */
+	public void changeViewerToken(String token) {
+		setViewerToken(token);
+		for (WebSocket conn : readyViewers()) {
+			Session s = conn.getAttachment();
+			boolean now = !viewerToken.isEmpty() && constantTimeEquals(viewerToken, s.token);
+			if (now == s.canEdit) {
+				continue;
+			}
+			s.canEdit = now;
+			if (!now) {
+				s.region = null;
+				s.follow = null;
+			}
+			LOGGER.info("Viewer '{}' {} after the password changed", s.client, now ? "may now edit" : "can only watch");
+			sendFullState(conn);
+		}
 	}
 
 	private static boolean constantTimeEquals(String a, String b) {
