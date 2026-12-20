@@ -51,6 +51,9 @@ hand tracking must be on in the headset settings. A pinch while pointing is the 
   **Default area**. A resized area keeps its size on the table (the scale changes instead). Your area is
   remembered and comes back when you reconnect to the same server.
 - **Move miniature** on the panel places it again.
+- **Head:** on the panel switches the giant floating head players in the game see over the table: Steve,
+  Alex, Steve with a VR headset, or a camera (remembered; "default" until you pick one, which is the
+  server's choice).
 - Controllers also: right thumbstick left/right turns, up/down resizes, **B** places again.
 
 ## Run on an Android phone (AR)

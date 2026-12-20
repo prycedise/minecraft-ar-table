@@ -330,6 +330,17 @@ The viewer follows a player (by UUID), or stops without `player`. From then on t
 even after a teleport (it moves its view, and asks for a new buffer with `region_request` when needed).
 Allowed any time after `hello`; forgotten when the connection closes.
 
+### `head`
+```json
+{"type": "head", "style": "headset"}
+{"type": "head"}
+```
+Picks the look of this viewer's floating head in the game: `steve`, `alex` (the game's default skins),
+`headset` (Steve wearing a VR headset) or `camera` (custom head textures on Mojang's texture server).
+Without `style`, the server's default (the config's `headSkin` player, or a plain head). Any other style is
+an `error`. Allowed any time after `hello` (no password needed); the head changes on the next tick, and
+the choice is forgotten when the connection closes, so viewers send it again after each `hello`.
+
 ## Security note
 
 With the default `bindAddress` of `0.0.0.0`, anyone on the same network can connect and watch the region.

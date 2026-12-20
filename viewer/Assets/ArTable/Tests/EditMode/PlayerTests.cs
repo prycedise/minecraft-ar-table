@@ -14,6 +14,14 @@ namespace ArTable.Tests
             "{\"id\":\"b\",\"name\":\"Alex\",\"position\":{\"x\":0,\"y\":70,\"z\":0},\"yaw\":0,\"pitch\":0}]}";
 
         [Test]
+        public void HeadMessage()
+        {
+            Assert.AreEqual("{\"type\":\"head\",\"style\":\"camera\"}", ProtocolCodec.Head("camera"));
+            Assert.AreEqual("{\"type\":\"head\"}", ProtocolCodec.Head(null));
+            CollectionAssert.AreEqual(new[] { "steve", "alex", "headset", "camera" }, ProtocolCodec.HeadStyles);
+        }
+
+        [Test]
         public void ParsesEntities()
         {
             var players = ProtocolCodec.ParseEntities(ProtocolCodec.Parse(TwoPlayers));

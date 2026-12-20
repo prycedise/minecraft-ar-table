@@ -157,7 +157,8 @@ namespace ArTable.Viewer
             AddButton("action", "", () => (viewer.Platform as IPlatformHud)?.OnAction());
             AddButton("tool", "Tool", () => viewer.Tool.NextMode(), columns: 2);
             AddButton("inventory", "Inventory", () => _inventory.Toggle(), columns: 2);
-            AddButton("area", "Area...", () => _areaOpen = true);
+            AddButton("area", "Area...", () => _areaOpen = true, columns: 2);
+            AddButton("head", "Head", viewer.NextHeadStyle, columns: 2);
             _inventory = InventoryPanel.Create(viewer, textMaterial);
             _hotbar = new WristHotbar(_panel, viewer, Width - 2 * Margin);
             AddButton("server", "Server address...", StartEditing, columns: 2);
@@ -216,6 +217,16 @@ namespace ArTable.Viewer
             }
             return (p.Id == viewer.FollowingId ? "> " : "") + p.Name + distance;
         }
+
+        /// <summary>The floating head's look as the button shows it.</summary>
+        private static string HeadLabel(string style) => style switch
+        {
+            "steve" => "Steve",
+            "alex" => "Alex",
+            "headset" => "VR headset",
+            "camera" => "Camera",
+            _ => "default",
+        };
 
         private void PickFollow(int row)
         {
@@ -455,6 +466,7 @@ namespace ArTable.Viewer
                     "colon" => _editingPassword ? null : ": port",
                     "connect" => _editingPassword ? "Save" : "Connect",
                     "area" => viewer.CanMoveArea ? "Area..." : null,
+                    "head" => "Head: " + HeadLabel(viewer.HeadStyle),
                     "lockHeight" => viewer.LockHeight ? "Height: locked" : "Height: free",
                     "follow" => "Follow: " + (viewer.FollowingName ?? "nobody") + "...",
                     "followPrev" => _followPage > 0 ? "Closer" : null,

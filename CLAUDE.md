@@ -21,7 +21,7 @@ First target: Meta Quest 2 (passthrough mixed reality through Unity OpenXR: Meta
 ## Architecture
 1. **Mod (server-side)** watches a configurable cuboid region (default 32x32x32), reads blocks, and sends them to connected viewers over WebSocket. It applies checked block edits from viewers and sends the nearby players, block textures/models and the inventory catalog.
 2. **Viewer (Unity)** receives block data, builds greedy-meshed geometry per 16x16x16 section, and renders it scaled down and anchored to the table.
-3. **Head entity:** the viewer's device is not a normal player. The mod shows one floating player head per viewer (an item display entity) at the device pose. Other players see a giant head hovering over the build. Leftover heads in saved worlds are not loaded again.
+3. **Head entity:** the viewer's device is not a normal player. The mod shows one floating player head per viewer (an item display entity) at the device pose. Other players see a giant head hovering over the build. Each viewer picks its look with `head` (Steve, Alex, VR headset, camera; `HeadStyles` builds the profile JSON, parsed with the game's codec). Leftover heads in saved worlds are not loaded again.
 
 ## Coordinate mapping
 The table is a miniature, so the viewer is effectively a giant.
@@ -35,7 +35,7 @@ JSON text frames, each with a `type`; the viewer starts with `hello`. Full spec:
 
 Server to viewer: `hello`, `region_info`, `section_snapshot` (palette + run-length indices), `block_update`, `block_textures` (PNGs plus per-state faces or model elements, sent before first use), `entities` (players near the region plus `mobs`, only when changed), `entity_models` (mob models and cut-out textures, before first use), `player_list` (every player, for following), `block_catalog` (inventory tabs, once per connection), `error`.
 
-Viewer to server: `hello` (with optional `token`, the viewer password, and `region` to resume an area), `pose` (~20 Hz, already in world coordinates), `edit` (break/place), `textures_request` (icon textures, at most 512 states), `region_request` (move or resize this viewer's own area; `keep` sends only changed sections), `follow` (always send this player).
+Viewer to server: `hello` (with optional `token`, the viewer password, and `region` to resume an area), `pose` (~20 Hz, already in world coordinates), `edit` (break/place), `head` (the floating head's look), `textures_request` (icon textures, at most 512 states), `region_request` (move or resize this viewer's own area; `keep` sends only changed sections), `follow` (always send this player).
 
 The server validates edits: right password, inside the region, chunk loaded, not in `editDeniedBlocks`, target replaceable for place.
 

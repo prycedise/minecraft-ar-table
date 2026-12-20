@@ -49,6 +49,8 @@ public final class HeadManager {
 	private static final class Head {
 		final Display.ItemDisplay entity;
 		double size;
+		/** The style the head wears (null: the server's default). */
+		String style;
 
 		Head(Display.ItemDisplay entity) {
 			this.entity = entity;
@@ -76,11 +78,14 @@ public final class HeadManager {
 				head = null;
 			}
 			if (head == null) {
-				head = spawn(level, pose, vp.client());
+				head = spawn(level, pose, vp.client(), vp.head());
 				if (head == null) {
 					continue;
 				}
 				heads.put(vp.id(), head);
+			} else if (!java.util.Objects.equals(head.style, vp.head())) {
+				head.style = vp.head();
+				((ItemDisplayAccessor) head.entity).artable$setItemStack(headItem(head.style));
 			}
 			move(head, pose);
 			shown.add(vp.id());
@@ -113,16 +118,33 @@ public final class HeadManager {
 		return true;
 	}
 
-	private Head spawn(ServerLevel level, Protocol.Pose pose, String client) {
+	/**
+	 * The player head for a style the viewer picked; with none, the config's {@code headSkin} player, or the
+	 * plain head.
+	 */
+	private ItemStack headItem(String style) {
+		ItemStack stack = new ItemStack(Items.PLAYER_HEAD);
+		com.google.gson.JsonObject json = HeadStyles.profile(style);
+		if (json != null) {
+			ResolvableProfile profile = ResolvableProfile.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json)
+					.resultOrPartial(e -> ArTableMod.LOGGER.warn("Head style '{}' not understood: {}", style, e)).orElse(null);
+			if (profile != null) {
+				stack.set(DataComponents.PROFILE, profile);
+				return stack;
+			}
+		}
+		if (!skin.isEmpty()) {
+			stack.set(DataComponents.PROFILE, ResolvableProfile.createUnresolved(skin));
+		}
+		return stack;
+	}
+
+	private Head spawn(ServerLevel level, Protocol.Pose pose, String client, String style) {
 		Display.ItemDisplay entity = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level);
 		entity.addTag(TAG);
 		float[] angles = HeadPolicy.displayAngles(pose.yaw(), pose.pitch(), yawOffset);
 		entity.snapTo(pose.x(), pose.y(), pose.z(), angles[0], angles[1]);
-		ItemStack stack = new ItemStack(Items.PLAYER_HEAD);
-		if (!skin.isEmpty()) {
-			stack.set(DataComponents.PROFILE, ResolvableProfile.createUnresolved(skin));
-		}
-		((ItemDisplayAccessor) entity).artable$setItemStack(stack);
+		((ItemDisplayAccessor) entity).artable$setItemStack(headItem(style));
 		DisplayAccessor display = (DisplayAccessor) entity;
 		display.artable$setPosRotInterpolationDuration(GLIDE_TICKS);
 		display.artable$setViewRange(4f); // a giant head should be visible from far away
@@ -138,7 +160,9 @@ public final class HeadManager {
 			return null;
 		}
 		ArTableMod.LOGGER.info("Floating head added for viewer '{}'", client);
-		return new Head(entity);
+		Head head = new Head(entity);
+		head.style = style;
+		return head;
 	}
 
 	private void move(Head head, Protocol.Pose pose) {

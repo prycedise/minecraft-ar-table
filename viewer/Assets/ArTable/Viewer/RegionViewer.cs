@@ -180,6 +180,40 @@ namespace ArTable.Viewer
             }
         }
 
+        private const string HeadStylePrefKey = "artable.headStyle";
+        private string _headStyle;
+        private bool _headSent = true;
+
+        /// <summary>
+        /// The floating head players in the game see over the table (one of <see cref="ProtocolCodec.HeadStyles"/>),
+        /// or null for the server's default. Remembered, and sent on every connection.
+        /// </summary>
+        public string HeadStyle
+        {
+            get => _headStyle ??= PlayerPrefs.GetString(HeadStylePrefKey, "");
+            set
+            {
+                _headStyle = value ?? "";
+                PlayerPrefs.SetString(HeadStylePrefKey, _headStyle);
+                PlayerPrefs.Save();
+                _headSent = false;
+            }
+        }
+
+        /// <summary>Switches the head to the next look: Steve, Alex, headset, camera, then round again.</summary>
+        public void NextHeadStyle()
+        {
+            int i = Array.IndexOf(ProtocolCodec.HeadStyles, HeadStyle);
+            HeadStyle = ProtocolCodec.HeadStyles[(i + 1) % ProtocolCodec.HeadStyles.Length];
+        }
+
+        private void SendHeadStyle()
+        {
+            if (!_headSent && _connection != null && _connection.State == ConnectionState.Open &&
+                Send(ProtocolCodec.Head(HeadStyle.Length == 0 ? null : HeadStyle)))
+                _headSent = true;
+        }
+
         /// <summary>The part of the world shown on the table; null before the first region arrives.</summary>
         public Region? View => _session.World.View;
 
@@ -314,6 +348,7 @@ namespace ArTable.Viewer
                 _session.EntityModels, _mobs);
             UpdatePan(); // after the figures move, so a followed player stays put in the middle
             _mobs.Update(_session.Mobs, _session.EntityModels, _session.World.Textures, _session.World.MeshFrame, _session.World.View, Time.deltaTime);
+            SendHeadStyle();
             SendPose();
             UpdateEditing();
         }
@@ -636,6 +671,7 @@ namespace ArTable.Viewer
             _connection = new WebSocketConnection(uri);
             _texturesRequested.Clear(); // a new connection: the server has forgotten what it sent
             _followSent = _followId == null; // and who this viewer follows
+            _headSent = HeadStyle.Length == 0; // and the head it wears
             // come back to the saved view: ask for its buffer, and show the view once it arrives
             _desiredView = string.IsNullOrEmpty(_token) ? null : SavedArea();
             _bufferRequested = null;

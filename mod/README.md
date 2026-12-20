@@ -37,7 +37,9 @@ Editing from the table: set `viewerToken` to a password (empty, the default, mea
 Block textures: read at runtime from your own Minecraft files and sent to viewers; nothing is shipped. In a client (singleplayer or LAN) the game's textures are used automatically; on a dedicated server the mod also tries the official launcher's `versions/<version>/<version>.jar`. `textureSources` lists resource packs (zip or folder) or a client jar to use first. Without any, viewers show flat colours.
 
 Floating head (one per viewer, an item display showing a player head; vanilla clients see it too):
-`headEnabled` (default true), `headSkin` (player name whose skin it wears; empty for the default head),
+`headEnabled` (default true), `headSkin` (player name whose skin it wears when the viewer has not picked a
+head; empty for the default head; each viewer can pick Steve, Alex, a VR headset or a camera from its wrist
+menu),
 `headMaxDistance` (poses more than this many blocks outside the region are ignored, default 64),
 `headTimeoutSeconds` (removed when poses stop for this long, default 3), `headMinSize`/`headMaxSize`
 (blocks, default 1 and 24; the viewer sends a size that matches its table scale), `headDefaultSize`,

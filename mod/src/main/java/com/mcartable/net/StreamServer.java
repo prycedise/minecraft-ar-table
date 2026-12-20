@@ -60,6 +60,8 @@ public class StreamServer extends WebSocketServer {
 		String lastPlayerList;
 		/** The player this viewer follows (UUID), always sent to it wherever they are; null for none. */
 		volatile String follow;
+		/** The floating head's look this viewer picked, or null for the server's default. */
+		volatile String head;
 		/** True if the viewer's hello carried the right password. */
 		volatile boolean canEdit;
 		/** Block states and texture names this viewer already has. Server thread only. */
@@ -179,6 +181,13 @@ public class StreamServer extends WebSocketServer {
 					session.follow = Protocol.parseFollow(msg); // the next entities message includes them
 				} catch (ProtocolException e) {
 					conn.send(Protocol.error("bad follow: " + e.getMessage()));
+				}
+			}
+			case Protocol.HEAD -> {
+				try {
+					session.head = Protocol.parseHead(msg); // the floating head changes on the next tick
+				} catch (ProtocolException e) {
+					conn.send(Protocol.error("bad head: " + e.getMessage()));
 				}
 			}
 			case Protocol.HELLO -> conn.send(Protocol.error("already said hello"));
@@ -676,7 +685,11 @@ public class StreamServer extends WebSocketServer {
 	 * A viewer's latest pose. {@code id} is unique for the life of the server; {@code ageMillis} is how old
 	 * the pose is; {@code region} is the area the viewer is looking at.
 	 */
-	public record ViewerPose(int id, String client, Protocol.Pose pose, long ageMillis, Region region) {}
+	public record ViewerPose(int id, String client, Protocol.Pose pose, long ageMillis, Region region, String head) {
+		public ViewerPose(int id, String client, Protocol.Pose pose, long ageMillis, Region region) {
+			this(id, client, pose, ageMillis, region, null);
+		}
+	}
 
 	/** The latest pose of every open viewer that has sent one. Safe to call from any thread. */
 	public List<ViewerPose> viewerPoses() {
@@ -689,7 +702,7 @@ public class StreamServer extends WebSocketServer {
 			}
 			Protocol.Pose pose = s.pose;
 			if (pose != null) {
-				out.add(new ViewerPose(s.id, s.client, pose, (now - s.poseNanos) / 1_000_000, regionOf(s)));
+				out.add(new ViewerPose(s.id, s.client, pose, (now - s.poseNanos) / 1_000_000, regionOf(s), s.head));
 			}
 		}
 		return out;

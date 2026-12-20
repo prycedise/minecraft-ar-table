@@ -113,6 +113,31 @@ public final class Protocol {
 		return p.getAsString();
 	}
 
+	public static final String HEAD = "head";
+	/** The looks a viewer can pick for its floating head. */
+	public static final List<String> HEAD_STYLES = List.of("steve", "alex", "headset", "camera");
+
+	public static String head(String style) {
+		JsonObject o = message(HEAD);
+		if (style != null) {
+			o.addProperty("style", style);
+		}
+		return GSON.toJson(o);
+	}
+
+	/** The head style the viewer picked (one of {@link #HEAD_STYLES}), or null for the server's default. */
+	public static String parseHead(JsonObject o) throws ProtocolException {
+		expectType(o, HEAD);
+		JsonElement s = o.get("style");
+		if (s == null || s.isJsonNull()) {
+			return null;
+		}
+		if (!s.isJsonPrimitive() || !HEAD_STYLES.contains(s.getAsString())) {
+			throw new ProtocolException("'style' must be one of " + HEAD_STYLES);
+		}
+		return s.getAsString();
+	}
+
 	public static final String BREAK = "break";
 	public static final String PLACE = "place";
 

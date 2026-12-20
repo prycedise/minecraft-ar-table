@@ -52,10 +52,6 @@ namespace ArTable.Core.Protocol
 
         public const string RegionRequestType = "region_request";
 
-        /// <summary>
-        /// Asks to load another area (needs the password). Null goes back to the server's default area.
-        /// <paramref name="keep"/>: the viewer keeps what it has and the server sends only the sections that differ.
-        /// </summary>
         public const string FollowType = "follow";
 
         /// <summary>Follow a player (their id), or stop with null; the server then always sends that player.</summary>
@@ -66,6 +62,23 @@ namespace ArTable.Core.Protocol
             return o.ToString(Formatting.None);
         }
 
+        public const string HeadType = "head";
+
+        /// <summary>The looks for the floating head that players in the game see; see <see cref="Head"/>.</summary>
+        public static readonly string[] HeadStyles = { "steve", "alex", "headset", "camera" };
+
+        /// <summary>Picks the floating head's look (one of <see cref="HeadStyles"/>), or null for the server's default.</summary>
+        public static string Head(string style)
+        {
+            var o = new JObject { ["type"] = HeadType };
+            if (style != null) o["style"] = style;
+            return o.ToString(Formatting.None);
+        }
+
+        /// <summary>
+        /// Asks to load another area (needs the password). Null goes back to the server's default area.
+        /// <paramref name="keep"/>: the viewer keeps what it has and the server sends only the sections that differ.
+        /// </summary>
         public static string RegionRequest(Region? area, bool keep = false)
         {
             var o = new JObject { ["type"] = RegionRequestType };
