@@ -49,6 +49,13 @@ Players on the table (viewers draw other players as tiny figures with their name
 `playersIntervalTicks` (ticks between updates, default 2 = 10 a second; nothing is sent while nobody moves).
 Spectators and invisible players are left out.
 
+Player skins (`playerSkins`, default true): players are drawn on the game's player model with their own
+skin and the overlay layers (hat, jacket, sleeves, trousers) they have turned on. The mod downloads each
+skin from Mojang's texture server (`textures.minecraft.net`, the address in the player's profile, as the
+game does; nothing else is asked for). Players without a skin, such as in offline mode or `runClient`, get
+the default skin the game would give them, read from the game files. Skins are cached while the server
+runs. Turn it off for plain coloured figures and no downloads.
+
 Mobs on the table: animals, monsters, villagers, dropped items, boats and minecarts near the area go with
 the players (`mobsEnabled`, default true; `maxMobs` per viewer, default 128). When the server runs inside the
 game (single player or a LAN world), the mod takes each one's model and texture from the game's own

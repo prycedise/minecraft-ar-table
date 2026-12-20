@@ -106,8 +106,9 @@ The region is centred on the placement point, bottom at y = 0, one Unity unit pe
 
 ## Current look
 Blocks use the game's own textures and shapes, sent by the mod from the player's game files (flat colours
-from `Core/World/BlockAppearance.cs` until they arrive). Other players are small blocky figures with their
-names. Animals, monsters, dropped items, boats and minecarts come with the game's models and textures when
+from `Core/World/BlockAppearance.cs` until they arrive). Other players have their own skins on the game's
+player model (hat and jacket layers too), with names above them, walking, turning their heads and crouching;
+without skins from the server they are small coloured figures. Animals, monsters, dropped items, boats and minecarts come with the game's models and textures when
 the server runs inside the game (single player or a LAN world), with turning heads and walking legs; on a
 dedicated server they are boxes the size of each entity. Dropped blocks are small spinning blocks, other
 items flat spinning pictures. All of them share one mesh, rebuilt each frame (`MobFigures`), so a herd costs

@@ -48,7 +48,29 @@ namespace ArTable.Viewer.Rendering
         private readonly MeshBuffers _box = new MeshBuffers();
         private readonly Dictionary<string, MeshBuffers> _flatItems = new Dictionary<string, MeshBuffers>();
 
+        /// <summary>A model drawn this frame for someone else (players with skins), queued before <see cref="Update"/>.</summary>
+        private struct Queued
+        {
+            public string Look;
+            public Vector3 Position;
+            public FigureMotion Motion;
+            public float Scale;
+        }
+
+        private readonly List<Queued> _queued = new List<Queued>();
+
         public int Count { get; private set; }
+
+        /// <summary>
+        /// Draws <paramref name="look"/> in the next <see cref="Update"/> at a mesh-space position, posed from
+        /// <paramref name="motion"/> (crouching too). False if that model has not arrived.
+        /// </summary>
+        public bool Queue(string look, IReadOnlyDictionary<string, EntityModelInfo> models, Vector3 position, FigureMotion motion, float scale)
+        {
+            if (look == null || models == null || !models.ContainsKey(look)) return false;
+            _queued.Add(new Queued { Look = look, Position = position, Motion = motion, Scale = scale });
+            return true;
+        }
 
         public MobFigures(Transform parent, Material material, IconMesher icons)
         {
@@ -100,6 +122,10 @@ namespace ArTable.Viewer.Rendering
                     Count++;
                 }
             }
+            foreach (Queued q in _queued)
+                if (models.TryGetValue(q.Look, out EntityModelInfo model))
+                    DrawModel(q.Look, model, q.Position, q.Motion, q.Scale, textures);
+            _queued.Clear();
             _gone.Clear();
             foreach (var kv in _mobs)
                 if (!kv.Value.Seen) _gone.Add(kv.Key);
@@ -131,43 +157,81 @@ namespace ArTable.Viewer.Rendering
                     Quaternion.Euler(0, mob.Spin, 0), Vector3.one * FlatItemSize));
                 return;
             }
-            // the game turns entities by 180 - yaw; with mesh space's flipped z that is yaw - 180 here
-            Quaternion turn = Quaternion.AngleAxis(m.Yaw - 180f, Vector3.up);
             if (info.Look != null && models.TryGetValue(info.Look, out EntityModelInfo model))
             {
-                List<Node> nodes = Nodes(info.Look, model, textures);
-                Vector3 offset = new Vector3(model.Offset[0], model.Offset[1], -model.Offset[2]);
-                Matrix4x4 root = Matrix4x4.TRS(position + offset, turn, Vector3.one * Mathf.Max(0.01f, info.Scale))
-                                 * Matrix4x4.Rotate(Quaternion.AngleAxis(model.Turn, Vector3.up))
-                                 * Matrix4x4.Translate(new Vector3(0, model.Lift, 0))
-                                 * Matrix4x4.Scale(Vector3.one / 16f);
-                float headYaw = Mathf.DeltaAngle(m.Yaw, m.HeadYaw) * Mathf.Deg2Rad;
-                float pitch = Mathf.Clamp(m.Pitch, -90f, 90f) * Mathf.Deg2Rad;
-                _matrices.Clear();
-                foreach (Node node in nodes)
-                {
-                    EntityPart p = node.Part;
-                    float rx = p.Rotation[0], ry = p.Rotation[1], rz = p.Rotation[2];
-                    if (p.Name == "head")
-                    {
-                        rx += pitch;
-                        ry += Mathf.Clamp(headYaw, -1.4f, 1.4f);
-                    }
-                    rx += EntityMesher.LimbSwing(p.Name, m.WalkPhase, m.WalkAmount);
-                    Quaternion q = Quaternion.AngleAxis(rz * Mathf.Rad2Deg, Vector3.forward)
-                                   * Quaternion.AngleAxis(ry * Mathf.Rad2Deg, Vector3.up)
-                                   * Quaternion.AngleAxis(rx * Mathf.Rad2Deg, Vector3.right);
-                    Matrix4x4 local = Matrix4x4.TRS(new Vector3(-p.Pivot[0], -p.Pivot[1], -p.Pivot[2]), q,
-                        new Vector3(p.Scale[0], p.Scale[1], p.Scale[2]));
-                    Matrix4x4 world = (node.Parent < 0 ? root : _matrices[node.Parent]) * local;
-                    _matrices.Add(world);
-                    Append(node.Mesh, world);
-                }
+                DrawModel(info.Look, model, position, m, info.Scale, textures);
                 return;
             }
             // no model (a dedicated server, or not worked out yet): a box the size of its hitbox
             float w = Mathf.Max(0.1f, info.Width), h = Mathf.Max(0.1f, info.Height);
-            Append(_box, Matrix4x4.TRS(position, turn, new Vector3(w, h, w)), TypeColour(info.Type));
+            Append(_box, Matrix4x4.TRS(position, Turn(m), new Vector3(w, h, w)), TypeColour(info.Type));
+        }
+
+        /// <summary>The game turns entities by 180 - yaw; with mesh space's flipped z that is yaw - 180 here.</summary>
+        private static Quaternion Turn(FigureMotion m) => Quaternion.AngleAxis(m.Yaw - 180f, Vector3.up);
+
+        /// <summary>
+        /// A model posed by part name: head turned, limbs walking, and crouching like the game's humanoids (body
+        /// leaning forward, head, arms and legs moved to match, the whole figure 2 pixels lower).
+        /// </summary>
+        private void DrawModel(string look, EntityModelInfo model, Vector3 position, FigureMotion m, float scale, BlockTextureStore textures)
+        {
+            List<Node> nodes = Nodes(look, model, textures);
+            scale = Mathf.Max(0.01f, scale);
+            float crouch = m.Crouch;
+            Vector3 offset = new Vector3(model.Offset[0], model.Offset[1] - crouch * 2f / 16f * scale, -model.Offset[2]);
+            Matrix4x4 root = Matrix4x4.TRS(position + offset, Turn(m), Vector3.one * scale)
+                             * Matrix4x4.Rotate(Quaternion.AngleAxis(model.Turn, Vector3.up))
+                             * Matrix4x4.Translate(new Vector3(0, model.Lift, 0))
+                             * Matrix4x4.Scale(Vector3.one / 16f);
+            float headYaw = Mathf.DeltaAngle(m.Yaw, m.HeadYaw) * Mathf.Deg2Rad;
+            float pitch = Mathf.Clamp(m.Pitch, -90f, 90f) * Mathf.Deg2Rad;
+            _matrices.Clear();
+            foreach (Node node in nodes)
+            {
+                EntityPart p = node.Part;
+                float rx = p.Rotation[0], ry = p.Rotation[1], rz = p.Rotation[2];
+                float px = p.Pivot[0], py = p.Pivot[1], pz = p.Pivot[2];
+                if (p.Name == "head")
+                {
+                    rx += pitch;
+                    ry += Mathf.Clamp(headYaw, -1.4f, 1.4f);
+                }
+                rx += EntityMesher.LimbSwing(p.Name, m.WalkPhase, m.WalkAmount);
+                if (crouch > 0.001f && node.Parent == 0) HumanoidCrouch(p.Name, crouch, ref rx, ref py, ref pz);
+                Quaternion q = Quaternion.AngleAxis(rz * Mathf.Rad2Deg, Vector3.forward)
+                               * Quaternion.AngleAxis(ry * Mathf.Rad2Deg, Vector3.up)
+                               * Quaternion.AngleAxis(rx * Mathf.Rad2Deg, Vector3.right);
+                Matrix4x4 local = Matrix4x4.TRS(new Vector3(-px, -py, -pz), q, new Vector3(p.Scale[0], p.Scale[1], p.Scale[2]));
+                Matrix4x4 world = (node.Parent < 0 ? root : _matrices[node.Parent]) * local;
+                _matrices.Add(world);
+                Append(node.Mesh, world);
+            }
+        }
+
+        /// <summary>The game's crouching pose for a humanoid's top-level parts, in its model space (y down).</summary>
+        private static void HumanoidCrouch(string part, float amount, ref float rx, ref float py, ref float pz)
+        {
+            switch (part)
+            {
+                case "body":
+                    rx += 0.5f * amount;
+                    py += 3.2f * amount;
+                    break;
+                case "head":
+                    py += 4.2f * amount;
+                    break;
+                case "left_arm":
+                case "right_arm":
+                    rx += 0.4f * amount;
+                    py += 3.2f * amount;
+                    break;
+                case "left_leg":
+                case "right_leg":
+                    py += 0.2f * amount;
+                    pz += 4f * amount;
+                    break;
+            }
         }
 
         /// <summary>The model's parts in order, parents first, each meshed once per look.</summary>

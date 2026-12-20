@@ -10,7 +10,7 @@ namespace ArTable.Tests
     {
         private const string TwoPlayers =
             "{\"type\":\"entities\",\"players\":[" +
-            "{\"id\":\"a\",\"name\":\"Steve\",\"position\":{\"x\":1.5,\"y\":64,\"z\":-3.25},\"yaw\":90,\"headYaw\":120.5,\"pitch\":-10,\"sneaking\":true}," +
+            "{\"id\":\"a\",\"name\":\"Steve\",\"position\":{\"x\":1.5,\"y\":64,\"z\":-3.25},\"yaw\":90,\"headYaw\":120.5,\"pitch\":-10,\"sneaking\":true,\"look\":\"player/ab/wide/126\"}," +
             "{\"id\":\"b\",\"name\":\"Alex\",\"position\":{\"x\":0,\"y\":70,\"z\":0},\"yaw\":0,\"pitch\":0}]}";
 
         [Test]
@@ -24,6 +24,8 @@ namespace ArTable.Tests
             Assert.IsTrue(players[0].Sneaking);
             Assert.AreEqual(0f, players[1].HeadYaw, "headYaw defaults to yaw");
             Assert.IsFalse(players[1].Sneaking);
+            Assert.AreEqual("player/ab/wide/126", players[0].Look);
+            Assert.IsNull(players[1].Look);
             Assert.Throws<ProtocolException>(() => ProtocolCodec.ParseEntities(ProtocolCodec.Parse(
                 "{\"type\":\"entities\",\"players\":[{\"id\":\"a\",\"name\":\"x\",\"yaw\":0,\"pitch\":0}]}")));
         }

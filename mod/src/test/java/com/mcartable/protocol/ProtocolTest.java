@@ -148,6 +148,16 @@ class ProtocolTest {
 	}
 
 	@Test
+	void playerSkinLookRoundTrip() throws Exception {
+		Protocol.PlayerInfo p = new Protocol.PlayerInfo("a", "Alex", 1, 2, 3, 0, 0, 0, false, "player/0123/slim/64");
+		String text = Protocol.entities(List.of(p, p.withLook(null)));
+		List<Protocol.PlayerInfo> back = Protocol.parseEntities(Protocol.parse(text));
+		assertEquals("player/0123/slim/64", back.get(0).look());
+		assertNull(back.get(1).look());
+		assertFalse(text.contains("\"look\":null"));
+	}
+
+	@Test
 	void playerListRoundTrip() throws Exception {
 		List<Protocol.ListedPlayer> list = Protocol.parsePlayerList(Protocol.parse(Protocol.playerList(List.of(
 				new Protocol.ListedPlayer("a", "Alex", "minecraft:the_nether", 10.6, 64.2, -3.4)))));

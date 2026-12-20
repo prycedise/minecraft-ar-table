@@ -310,7 +310,8 @@ namespace ArTable.Viewer
             _textures.Update(_session.World.Textures); // before meshing, so new slices exist
             RebuildDirtySections();
             ApplyPlacement();
-            _players.Update(_session.Players, _session.World.MeshFrame, _session.World.View, Camera.main, Time.deltaTime);
+            _players.Update(_session.Players, _session.World.MeshFrame, _session.World.View, Camera.main, Time.deltaTime,
+                _session.EntityModels, _mobs);
             UpdatePan(); // after the figures move, so a followed player stays put in the middle
             _mobs.Update(_session.Mobs, _session.EntityModels, _session.World.Textures, _session.World.MeshFrame, _session.World.View, Time.deltaTime);
             SendPose();

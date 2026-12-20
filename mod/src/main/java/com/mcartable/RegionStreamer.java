@@ -76,6 +76,7 @@ public final class RegionStreamer implements RegionSource {
 		this.catalog = BlockCatalog.build(server, config.editDeniedBlocks);
 		this.streamServer.setTextures(com.mcartable.textures.TextureLibrary.create(config.textureSources,
 				RegionStreamer.class.getClassLoader(), minecraftVersion));
+		this.skins = createSkins();
 	}
 
 	/** Starts the WebSocket server. Returns null (and logs) if it could not bind. */
@@ -179,8 +180,55 @@ public final class RegionStreamer implements RegionSource {
 		if (config.playersEnabled && ++ticksSincePlayers >= Math.max(1, config.playersIntervalTicks)) {
 			ticksSincePlayers = 0;
 			streamServer.broadcastEntities(visiblePlayers(), config.mobsEnabled ? visibleMobs() : List.of(),
-					Math.max(0, config.playersMargin), looks, Math.max(0, config.maxMobs));
+					Math.max(0, config.playersMargin), allLooks, Math.max(0, config.maxMobs));
 		}
+	}
+
+	/** Players' skins, or null if turned off. */
+	private com.mcartable.entities.PlayerSkins skins;
+
+	private com.mcartable.entities.PlayerSkins createSkins() {
+		return config.playerSkins
+				? com.mcartable.entities.PlayerSkins.withHttp(texture -> {
+					com.mcartable.textures.TextureLibrary library = streamServer.textures();
+					return library == null ? null : library.png(texture);
+				})
+				: null;
+	}
+
+	/** Mobs' models from the game's renderers and players' skins, for the stream server. */
+	private final com.mcartable.entities.EntityLooks allLooks = new com.mcartable.entities.EntityLooks() {
+		@Override
+		public Look lookOf(Entity entity) {
+			return looks == null ? null : looks.lookOf(entity);
+		}
+
+		@Override
+		public Encoded model(String key) {
+			if (key.startsWith(com.mcartable.entities.PlayerSkins.PREFIX)) {
+				return skins == null ? null : skins.model(key);
+			}
+			return looks == null ? null : looks.model(key);
+		}
+	};
+
+	/** The look key for a player's skin with the layers they show, or null. */
+	private String skinLook(ServerPlayer p) {
+		if (skins == null) {
+			return null;
+		}
+		int layers = 0;
+		for (net.minecraft.world.entity.player.PlayerModelPart part : net.minecraft.world.entity.player.PlayerModelPart.values()) {
+			if (p.isModelPartShown(part)) {
+				layers |= part.getMask();
+			}
+		}
+		String textures = null;
+		for (com.mojang.authlib.properties.Property property : p.getGameProfile().properties().get("textures")) {
+			textures = property.value();
+			break;
+		}
+		return skins.lookOf(p.getUUID(), textures, layers);
 	}
 
 	/** Models from the game's renderers where the client code is there (single player); null on a dedicated server. */
@@ -269,7 +317,7 @@ public final class RegionStreamer implements RegionSource {
 				continue;
 			}
 			out.add(new Protocol.PlayerInfo(p.getUUID().toString(), p.getGameProfile().name(), p.getX(), p.getY(), p.getZ(),
-					p.getYRot(), p.getYHeadRot(), p.getXRot(), p.isCrouching()));
+					p.yBodyRot, p.getYHeadRot(), p.getXRot(), p.isCrouching(), skinLook(p)));
 		}
 		return out;
 	}

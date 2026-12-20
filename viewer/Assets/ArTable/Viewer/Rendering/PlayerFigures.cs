@@ -6,10 +6,11 @@ using UnityEngine;
 namespace ArTable.Viewer.Rendering
 {
     /// <summary>
-    /// Other players as tiny blocky figures on the table, with their names above them. Each figure is a few
-    /// boxes (head, body, arms, legs) in plain colours, drawn with the block material (slice 0 of the block
-    /// textures is white), so it adds no material or texture. Lives under the region's Content transform, so
-    /// positions are mesh space: block units from the region origin with Z negated.
+    /// Other players on the table, with their names above them. With a skin from the server they are drawn on
+    /// the game's player model by <see cref="MobFigures"/>; otherwise each figure is a few boxes (head, body,
+    /// arms, legs) in plain colours, drawn with the block material (slice 0 of the block textures is white).
+    /// Lives under the region's Content transform, so positions are mesh space: block units from the region
+    /// origin with Z negated.
     /// </summary>
     public sealed class PlayerFigures
     {
@@ -19,6 +20,8 @@ namespace ArTable.Viewer.Rendering
         private const float HipPx = 12f;
         private const int MaxFigures = 32;
         private const float LabelHeight = 0.55f; // blocks
+        /// <summary>The game draws players at 15/16 of their model's size.</summary>
+        private const float PlayerSkinScale = 0.9375f;
 
         private static readonly Color Skin = new Color(0.86f, 0.66f, 0.52f);
         private static readonly Color Hair = new Color(0.30f, 0.20f, 0.12f);
@@ -63,7 +66,9 @@ namespace ArTable.Viewer.Rendering
         /// <summary>Moves the figures towards the latest positions. Call once per frame.</summary>
         /// <param name="frame">Mesh positions are world positions minus this region's origin (z negated).</param>
         /// <param name="view">The part of the world shown; players more than a block or two outside it are hidden.</param>
-        public void Update(IReadOnlyList<PlayerInfo> players, Region frame, Region? view, Camera camera, float dt)
+        /// <param name="models">Skinned models; a player whose look has arrived is drawn by <paramref name="skins"/>.</param>
+        public void Update(IReadOnlyList<PlayerInfo> players, Region frame, Region? view, Camera camera, float dt,
+            IReadOnlyDictionary<string, EntityModelInfo> models = null, MobFigures skins = null)
         {
             foreach (var f in _figures.Values) f.Seen = false;
             if (view.HasValue)
@@ -88,6 +93,15 @@ namespace ArTable.Viewer.Rendering
                                 f.Motion.Y > v.OriginY - 3 && f.Motion.Y < v.OriginY + v.SizeY + 1 &&
                                 f.Motion.Z > v.OriginZ - 2 && f.Motion.Z < v.OriginZ + v.SizeZ + 2;
                     if (f.Root.gameObject.activeSelf != near) f.Root.gameObject.SetActive(near);
+                    // with their skin: the model is drawn with the mobs and only the name stays here
+                    bool skinned = near && skins != null &&
+                                   skins.Queue(p.Look, models, f.Root.localPosition, f.Motion, PlayerSkinScale);
+                    if (f.Body.gameObject.activeSelf == skinned)
+                    {
+                        f.Body.gameObject.SetActive(!skinned);
+                        f.LeftLeg.gameObject.SetActive(!skinned);
+                        f.RightLeg.gameObject.SetActive(!skinned);
+                    }
                 }
             }
             _gone.Clear();

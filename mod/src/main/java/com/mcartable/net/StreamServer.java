@@ -545,8 +545,13 @@ public class StreamServer extends WebSocketServer {
 					nearMobs.add(m);
 				}
 			}
-			nearMobs = sendMobAssets(conn, s, nearMobs, looks);
-			String message = Protocol.entities(near, nearMobs);
+			nearMobs = sendMobAssets(conn, s, near, nearMobs, looks);
+			// a skin that could not be sent: a plain figure
+			List<Protocol.PlayerInfo> nearPlayers = new ArrayList<>(near.size());
+			for (Protocol.PlayerInfo p : near) {
+				nearPlayers.add(p.look() == null || s.sentLooks.contains(p.look()) ? p : p.withLook(null));
+			}
+			String message = Protocol.entities(nearPlayers, nearMobs);
 			if (!message.equals(s.lastEntities)) {
 				s.lastEntities = message;
 				conn.send(message);
@@ -571,28 +576,18 @@ public class StreamServer extends WebSocketServer {
 	 * item textures in one {@code entity_models}. Returns the entities, with looks and items dropped where
 	 * nothing could be sent (the viewer then draws a box). Server thread.
 	 */
-	private List<Protocol.MobInfo> sendMobAssets(WebSocket conn, Session s, List<Protocol.MobInfo> mobs,
-			com.mcartable.entities.EntityLooks looks) {
+	private List<Protocol.MobInfo> sendMobAssets(WebSocket conn, Session s, List<Protocol.PlayerInfo> players,
+			List<Protocol.MobInfo> mobs, com.mcartable.entities.EntityLooks looks) {
 		java.util.Set<String> states = new java.util.HashSet<>();
 		java.util.Map<String, com.google.gson.JsonObject> models = new java.util.LinkedHashMap<>();
 		java.util.Map<String, byte[]> pngs = new java.util.LinkedHashMap<>();
 		TextureLibrary library = textures;
+		for (Protocol.PlayerInfo p : players) {
+			addLook(p.look(), s, looks, models, pngs);
+		}
 		List<Protocol.MobInfo> out = new ArrayList<>(mobs.size());
 		for (Protocol.MobInfo m : mobs) {
-			String look = m.look();
-			if (look != null && !s.sentLooks.contains(look) && !models.containsKey(look)) {
-				com.mcartable.entities.EntityLooks.Encoded encoded = looks == null ? null : looks.model(look);
-				if (encoded == null) {
-					look = null;
-				} else {
-					models.put(look, encoded.model());
-					encoded.textures().forEach((name, png) -> {
-						if (!s.sentTextures.contains(name)) {
-							pngs.put(name, png);
-						}
-					});
-				}
-			}
+			String look = addLook(m.look(), s, looks, models, pngs);
 			String item = m.item();
 			if (item != null && !s.sentTextures.contains(item) && !pngs.containsKey(item)) {
 				byte[] png = library == null ? null : library.png(item);
@@ -618,6 +613,28 @@ public class StreamServer extends WebSocketServer {
 			conn.send(Protocol.entityModels(models, pngs));
 		}
 		return out;
+	}
+
+	/**
+	 * Queues a look's model and the textures the viewer lacks, unless it has them. Returns the look, or null
+	 * if there is no model for it.
+	 */
+	private static String addLook(String look, Session s, com.mcartable.entities.EntityLooks looks,
+			java.util.Map<String, com.google.gson.JsonObject> models, java.util.Map<String, byte[]> pngs) {
+		if (look == null || s.sentLooks.contains(look) || models.containsKey(look)) {
+			return look;
+		}
+		com.mcartable.entities.EntityLooks.Encoded encoded = looks == null ? null : looks.model(look);
+		if (encoded == null) {
+			return null;
+		}
+		models.put(look, encoded.model());
+		encoded.textures().forEach((name, png) -> {
+			if (!s.sentTextures.contains(name)) {
+				pngs.put(name, png);
+			}
+		});
+		return look;
 	}
 
 	/**

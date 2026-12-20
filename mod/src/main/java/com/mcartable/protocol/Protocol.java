@@ -172,9 +172,18 @@ public final class Protocol {
 	/**
 	 * A player near the region, for the figures on the table. Position is the feet, in world coordinates.
 	 * {@code yaw} is the body's facing, {@code headYaw} the head's, both Minecraft angles like {@link Pose}.
+	 * {@code look} names their skinned model in {@code entity_models} (null: draw a plain figure).
 	 */
 	public record PlayerInfo(String id, String name, double x, double y, double z, float yaw, float headYaw,
-			float pitch, boolean sneaking) {}
+			float pitch, boolean sneaking, String look) {
+		public PlayerInfo(String id, String name, double x, double y, double z, float yaw, float headYaw, float pitch, boolean sneaking) {
+			this(id, name, x, y, z, yaw, headYaw, pitch, sneaking, null);
+		}
+
+		public PlayerInfo withLook(String newLook) {
+			return new PlayerInfo(id, name, x, y, z, yaw, headYaw, pitch, sneaking, newLook);
+		}
+	}
 
 	/**
 	 * Any other entity near the region: an animal or monster, a dropped item or a vehicle. {@code type} is its
@@ -473,6 +482,9 @@ public final class Protocol {
 			if (p.sneaking()) {
 				e.addProperty("sneaking", true);
 			}
+			if (p.look() != null) {
+				e.addProperty("look", p.look());
+			}
 			arr.add(e);
 		}
 		o.add("players", arr);
@@ -709,7 +721,8 @@ public final class Protocol {
 			boolean sneaking = p.has("sneaking") && p.get("sneaking").isJsonPrimitive() && p.get("sneaking").getAsBoolean();
 			double yaw = number(p, "yaw");
 			out.add(new PlayerInfo(string(p, "id"), string(p, "name"), number(v, "x"), number(v, "y"), number(v, "z"),
-					(float) yaw, (float) (p.has("headYaw") ? number(p, "headYaw") : yaw), (float) number(p, "pitch"), sneaking));
+					(float) yaw, (float) (p.has("headYaw") ? number(p, "headYaw") : yaw), (float) number(p, "pitch"), sneaking,
+					p.has("look") && p.get("look").isJsonPrimitive() ? p.get("look").getAsString() : null));
 		}
 		return out;
 	}

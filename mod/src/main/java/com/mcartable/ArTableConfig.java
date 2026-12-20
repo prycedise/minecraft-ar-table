@@ -76,6 +76,11 @@ public final class ArTableConfig {
 	public boolean mobsEnabled = true;
 	/** At most this many of those per viewer. */
 	public int maxMobs = 128;
+	/**
+	 * Draw players with their own skins. Skins are downloaded from Mojang's texture server (as the game does);
+	 * players without one get the game's default skins, read from the game files.
+	 */
+	public boolean playerSkins = true;
 
 	/**
 	 * Viewers with the password may move and resize their own area from the headset, up to this many blocks

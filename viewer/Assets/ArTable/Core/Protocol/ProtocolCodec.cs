@@ -385,6 +385,7 @@ namespace ArTable.Core.Protocol
                     HeadYaw = p["headYaw"] != null ? (float)Finite(p["headYaw"], "'headYaw'") : yaw,
                     Pitch = (float)Finite(p["pitch"], "'pitch'"),
                     Sneaking = p["sneaking"]?.Type == JTokenType.Boolean && (bool)p["sneaking"],
+                    Look = p["look"]?.Type == JTokenType.String ? (string)p["look"] : null,
                 });
             }
             return players;

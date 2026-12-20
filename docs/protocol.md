@@ -168,6 +168,15 @@ missing from it has left, and an empty list means nobody is near.
 - `yaw` is the body's facing, `headYaw` the head's, `pitch` the head's tilt, all Minecraft angles in
   degrees rounded to 1/10 (see `pose`). `headYaw` may be left out (same as `yaw`).
 - `sneaking` is only present when true.
+- `look` (optional) names the player's skinned model in `entity_models` (sent before the first `entities`
+  that uses it), like a mob's. Its key is `player/<skin hash>/<slim|wide>/<layers>`, where `layers` are the
+  overlay layers the player shows (the game's model-part bits: 2 jacket, 4 left sleeve, 8 right sleeve,
+  16 left trouser leg, 32 right trouser leg, 64 hat). The model is the game's player model with the
+  game's part names (`head`, `hat`, `body`, `jacket`, `left_arm`, `left_sleeve`, ...), drawn at 15/16 size;
+  crouching uses the game's humanoid pose. The skin comes from the player's profile, downloaded from
+  Mojang's texture server; without one (offline mode), or until it has downloaded, it is the default skin
+  the game picks from the player's UUID. Left out with `playerSkins: false` or when there are no game files
+  to read the default skins from: viewers then draw plain figures.
 
 Other entities come in the same message as `mobs` (left out when there are none):
 ```json

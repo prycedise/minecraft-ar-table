@@ -84,6 +84,8 @@ namespace ArTable.Core.Protocol
         public double X, Y, Z;
         public float Yaw, HeadYaw, Pitch;
         public bool Sneaking;
+        /// <summary>Their skinned model in <c>entity_models</c>, or null for a plain figure.</summary>
+        public string Look;
     }
 
     /// <summary>
