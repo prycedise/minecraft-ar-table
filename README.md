@@ -38,18 +38,26 @@ PC does the heavy work; the headset renders and sends input.
 - To build the viewer yourself: Unity 6000.7.1f1 with Android Build Support.
 
 ## Quick start
-1. **Run the mod.** `cd mod`, then `.\gradlew.bat runClient` starts Minecraft with the mod (or copy
-   the built jar from `mod/build/libs` into your Fabric `mods` folder). Open a world.
+Download `artable-<version>.jar` and `ArTable-<version>.apk` from the
+[latest release](https://github.com/prycedise/minecraft-ar-table/releases/latest), or build them yourself
+(below).
+
+1. **Install the mod.** Install [Fabric Loader](https://fabricmc.net/use/installer/) for Minecraft 26.4.1,
+   then put the release jar and [Fabric API](https://modrinth.com/mod/fabric-api) in your `mods` folder.
+   Start Minecraft with the Fabric profile and open a world. (From source: `cd mod`, then
+   `.\gradlew.bat runClient`, or copy the jar from `mod/build/libs`.)
 2. **Pick a starting area and a password.** In the game, press **K** for the AR Table settings (single
    player or LAN host), or use `/artable password set <password>` and `/artable area here`. The password is
    for editing and moving the area (none = watch only). Everything is saved in `config/artable.json`. Allow
    Java through the Windows firewall on private networks.
-3. **Install the app.** Build `viewer/Builds/ArTable.apk` (see [viewer/README.md](viewer/README.md)),
-   then `adb install -r viewer/Builds/ArTable.apk`. Open **AR Table** from Unknown Sources in the
+3. **Install the app.** Put the headset in developer mode (Meta Horizon phone app, Devices, Developer
+   mode), connect it to the PC with USB and run `adb install -r ArTable-<version>.apk` (adb comes with
+   Android's platform tools; SideQuest or Meta Quest Developer Hub can install an APK too). To build the
+   APK yourself, see [viewer/README.md](viewer/README.md). Open **AR Table** from Unknown Sources in the
    headset and allow spatial data.
 4. **Connect.** Turn your left palm towards you, point at **Server address...**, type the PC's IP
    (`ipconfig` shows it) and press **Connect**. Point at the table and pinch to place the miniature.
-5. **Edit.** **Password...** takes your `viewerToken`. **Tool** cycles Look, Break and Place;
+5. **Edit.** **Password...** takes the password you set in step 2. **Tool** cycles Look, Break and Place;
    **Inventory** opens the block picker and fills the hotbar. Point at a block (red outline: break,
    green: place there), pinch and let go.
 6. **Explore.** With the Look tool, pinch the table and drag. **Area...** resizes the area, locks the
